@@ -44,6 +44,18 @@
             >New request</a
           >
         </li>
+        @if (webSlicer.available()) {
+          <li class="nav-item">
+            <a
+              class="nav-link"
+              routerLink="/slicer"
+              routerLinkActive="active"
+              (click)="closeMenu()"
+              data-cy="nav-slicer"
+              >Slicer</a
+            >
+          </li>
+        }
         @if (auth.isAdmin()) {
           <li class="nav-item">
             <a

@@ -6,6 +6,7 @@ import com.beauver.printbridge.modelfile.ModelFileType;
 import com.beauver.printbridge.settings.printer.BuildPlate;
 import com.beauver.printbridge.settings.printer.PrinterSettings;
 import com.beauver.printbridge.settings.SlicingSettings;
+import com.beauver.printbridge.settings.WebSlicerAccess;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -27,7 +28,8 @@ class SlicePlannerTest {
             List.of(NOZZLE_02, NOZZLE_04), NOZZLE_04, "0.20mm Standard @P1S", "PLA Basic @P1S");
     static final PrinterSettings A1 = new PrinterSettings(2, "Bambu Lab A1", new BuildPlate(256, 256, 256),
             List.of(NOZZLE_04, NOZZLE_06), NOZZLE_06, "0.30mm Standard @A1", "PLA Basic @A1");
-    static final SlicingSettings SETTINGS = new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, A1), P1S);
+    static final SlicingSettings SETTINGS =
+            new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, A1), P1S, WebSlicerAccess.OFF, false);
     static final Map<String, String> KEPT = Map.of("wall_loops", "4");
 
     private static Optional<ProjectSettings> project(BigDecimal nozzle, String printer) {

@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class FilamentSlotsTest {
 
     private static PlateDto plate(int index, Double grams, FilamentDto... filaments) {
-        return new PlateDto(index, null, 10.0, 10.0, 10.0, grams, false, null, null, List.of(filaments), null);
+        return new PlateDto(index, null, 10.0, 10.0, 10.0, grams, false, null, null, List.of(filaments), null, false);
     }
 
     private static ModelInfoDto analysed(Double total, PlateDto... plates) {

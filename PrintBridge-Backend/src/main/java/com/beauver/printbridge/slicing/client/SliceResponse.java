@@ -13,6 +13,7 @@ public record SliceResponse(List<Plate> plates) {
     public record Plate(int index, Double grams, Long seconds, List<Filament> filaments, String error) {
     }
 
-    public record Filament(String type, String color, Double grams) {
+    /** @param slot the filament slot (1-based); {@code null} from a slicer service before #110 */
+    public record Filament(Integer slot, String type, String color, Double grams) {
     }
 }

@@ -1,7 +1,9 @@
 package com.beauver.printbridge.slicing;
 
 import com.beauver.printbridge.modelfile.FilePlatesChanged;
+import com.beauver.printbridge.slicing.client.GcodeSlice;
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 import com.beauver.printbridge.slicing.client.SlicerClient;
 import com.beauver.printbridge.slicing.client.SlicerException;
 import io.quarkus.logging.Log;
@@ -34,6 +36,9 @@ public class SliceWorker {
     @Inject
     SlicerClient client;
 
+    @Inject
+    PrioritySliceQueue priority;
+
     /** Off in tests, which call {@link #drain()} themselves. */
     @ConfigProperty(name = "printbridge.slicing.worker-autostart", defaultValue = "true")
     boolean autostart;
@@ -59,22 +64,57 @@ public class SliceWorker {
         }
     }
 
-    /** Runs jobs until the queue is empty (or slicing is switched off); returns how many ran. */
+    /**
+     * Runs jobs until the queue is empty (or slicing is switched off); returns how many ran.
+     * Someone's waiting for a priority slice (#109), so those go first, also between files.
+     */
     public int drain() {
         int count = 0;
-        Optional<SliceJob> job = service.claimNext();
-        while (job.isPresent()) {
+        while (true) {
+            Optional<PrioritySlice> first = priority.next();
+            if (first.isPresent()) {
+                run(first.get());
+                count++;
+                continue;
+            }
+            Optional<SliceJob> job = service.claimNext();
+            if (job.isEmpty()) {
+                return count;
+            }
             run(job.get());
             count++;
-            job = service.claimNext();
         }
-        return count;
+    }
+
+    private void run(PrioritySlice slice) {
+        try {
+            if (slice.keepGcode()) {
+                GcodeSlice sliced = client.sliceWithGcode(slice.file(), slice.plan(), slice.timeout());
+                slice.completed(sliced.response(), sliced.gcode());
+            } else {
+                slice.completed(client.slice(slice.file(), slice.plan(), slice.timeout()), SlicedGcode.none());
+            }
+        } catch (SlicerException e) {
+            slice.failed(e.getMessage());
+        } catch (RuntimeException e) {
+            Log.error("A priority slice failed unexpectedly", e);
+            slice.failed("Unexpected error while slicing");
+        }
     }
 
     private void run(SliceJob job) {
         try {
-            SliceResponse response = client.slice(job.file(), job.plan(), job.timeout());
-            service.complete(job.fileId(), job.plan(), response);
+            if (job.keepGcode()) {
+                GcodeSlice sliced = client.sliceWithGcode(job.file(), job.plan(), job.timeout());
+                try {
+                    service.complete(job.fileId(), job.plan(), sliced.response(), sliced.gcode());
+                } finally {
+                    sliced.gcode().delete();
+                }
+            } else {
+                SliceResponse response = client.slice(job.file(), job.plan(), job.timeout());
+                service.complete(job.fileId(), job.plan(), response, SlicedGcode.none());
+            }
             platesChanged.fire(new FilePlatesChanged(job.fileId()));
         } catch (SlicerException e) {
             service.fail(job.fileId(), e.getMessage());

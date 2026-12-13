@@ -1,0 +1,9 @@
+.slot-number {
+  min-width: 1.25rem;
+  text-align: right;
+}
+
+.form-control-color {
+  flex: 0 0 auto;
+  width: 2.25rem;
+}

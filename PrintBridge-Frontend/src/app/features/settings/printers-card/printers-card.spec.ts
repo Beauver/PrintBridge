@@ -18,7 +18,7 @@ describe('PrintersCard', () => {
     filament: null,
   };
   const SETTINGS: Settings = {
-    slicing: { enabled: true, timeoutMinutes: 10 },
+    slicing: { enabled: true, timeoutMinutes: 10, webSlicer: 'OFF', saveGcode: false },
     defaultPrinterId: 1,
     printers: [SAVED_P1S, MINI],
     uploads: { maxFiles: 10, maxFileSizeMb: 100, ceilingMb: 100 },

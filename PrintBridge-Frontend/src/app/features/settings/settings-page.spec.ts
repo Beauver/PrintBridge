@@ -88,7 +88,10 @@ describe('SettingsPage', () => {
 
   it('keeps the latest settings after a change', () => {
     const page = create();
-    const updated = { ...NO_SETTINGS, slicing: { enabled: false, timeoutMinutes: 20 } };
+    const updated = {
+      ...NO_SETTINGS,
+      slicing: { enabled: false, timeoutMinutes: 20, webSlicer: 'OFF' as const, saveGcode: false },
+    };
 
     page['onChanged'](updated);
 

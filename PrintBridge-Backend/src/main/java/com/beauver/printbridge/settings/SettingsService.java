@@ -70,7 +70,10 @@ public class SettingsService {
         return toDto(repository.get());
     }
 
-    /** Switching slicing on needs at least one printer, and every printer ready for slicing. */
+    /**
+     * Switching slicing on needs at least one printer, and every printer ready for slicing. The web
+     * slicer (#108) can only be opened up while slicing is on.
+     */
     @Transactional
     public SettingsDto updateSlicing(SlicingSettingsDto input) {
         if (input.enabled()) {
@@ -83,10 +86,15 @@ public class SettingsService {
                         "Choose nozzles and profiles for " + printer.model() + " before switching slicing on");
             });
         }
+        if (!input.enabled() && input.webSlicer() != WebSlicerAccess.OFF) {
+            throw new InvalidInputException("Switch server slicing on before the web slicer");
+        }
         AppSettings settings = repository.get();
         boolean wasEnabled = settings.slicingEnabled;
         settings.slicingEnabled = input.enabled();
         settings.slicingTimeoutMinutes = input.timeoutMinutes();
+        settings.webSlicerAccess = input.webSlicer();
+        settings.slicingSaveGcode = input.saveGcode();
         repository.flush();
         if (wasEnabled != settings.slicingEnabled) {
             slicingToggled.fire(new SlicingToggled(settings.slicingEnabled));
@@ -265,7 +273,7 @@ public class SettingsService {
                 .findFirst()
                 .orElse(null);
         return new SlicingSettings(settings.slicingEnabled, Duration.ofMinutes(settings.slicingTimeoutMinutes), owned,
-                defaultPrinter);
+                defaultPrinter, settings.webSlicerAccess, settings.slicingSaveGcode);
     }
 
     private void apply(Printer printer, PrinterInputDto input, AppSettings settings) {

@@ -9,6 +9,7 @@ import java.util.List;
  * @param printSeconds only known when sliced
  * @param fits         whether it fits the build plate; {@code null} when no plate size is set or the plate is empty
  * @param sliceError   why OrcaSlicer refused this plate; only for the admin
+ * @param gcodeSaved   whether the admin can download the plate's G-code (#112); always false for others
  */
 public record PlateDto(
         int index,
@@ -21,5 +22,6 @@ public record PlateDto(
         Long printSeconds,
         Boolean fits,
         List<FilamentDto> filaments,
-        String sliceError) {
+        String sliceError,
+        boolean gcodeSaved) {
 }

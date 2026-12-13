@@ -1,0 +1,133 @@
+<div class="modal-header">
+  <h2 class="modal-title h5" data-cy="send-dialog-title">{{ title() }}</h2>
+  <button type="button" class="btn-close" aria-label="Close" (click)="cancel()"></button>
+</div>
+
+<div class="modal-body" data-cy="send-dialog">
+  <p class="small text-body-secondary">
+    The layout is saved as <span class="fw-semibold text-break">{{ projectName() }}</span>, a
+    project with the plates, positions and filaments as they are in the editor.
+  </p>
+
+  @if (draft()) {
+    <div class="mb-3">
+      <label class="form-label" for="send-name">Name</label>
+      <input
+        id="send-name"
+        class="form-control"
+        [attr.maxlength]="maxNameLength"
+        [value]="name()"
+        [disabled]="sending()"
+        (input)="setName($any($event.target).value)"
+        data-cy="send-dialog-name"
+      />
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="send-description">Description (optional)</label>
+      <textarea
+        id="send-description"
+        class="form-control"
+        rows="3"
+        [attr.maxlength]="maxDescriptionLength"
+        [value]="description()"
+        [disabled]="sending()"
+        (input)="setDescription($any($event.target).value)"
+        data-cy="send-dialog-description"
+      ></textarea>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="send-quantity">Quantity</label>
+      <input
+        id="send-quantity"
+        type="number"
+        class="form-control send-quantity"
+        min="1"
+        max="100"
+        step="1"
+        [value]="quantity()"
+        [disabled]="sending()"
+        (input)="setQuantity($any($event.target).value)"
+        data-cy="send-dialog-quantity"
+      />
+    </div>
+    <p class="small text-body-secondary">A new request is created and this draft is closed.</p>
+  } @else {
+    <div class="mb-3" role="radiogroup" aria-label="What to do with the request">
+      <div class="form-check">
+        <input
+          id="send-add"
+          class="form-check-input"
+          type="radio"
+          name="send-mode"
+          [checked]="mode() === 'ADD_FILE'"
+          [disabled]="sending()"
+          (change)="setMode('ADD_FILE')"
+          data-cy="send-dialog-add"
+        />
+        <label class="form-check-label" for="send-add">Add as new file (quantity 1)</label>
+      </div>
+      <div class="form-check">
+        <input
+          id="send-replace"
+          class="form-check-input"
+          type="radio"
+          name="send-mode"
+          [checked]="mode() === 'REPLACE_FILE'"
+          [disabled]="sending()"
+          (change)="setMode('REPLACE_FILE')"
+          data-cy="send-dialog-replace"
+        />
+        <label class="form-check-label text-break" for="send-replace">
+          Replace {{ filename() }} (keeps its quantity; the original is removed)
+        </label>
+      </div>
+    </div>
+  }
+
+  @if (outsideCount() > 0) {
+    <div class="alert alert-warning small py-2" data-cy="send-dialog-outside">
+      @if (outsideCount() === 1) {
+        1 object sticks out of the bed; that plate can't be printed like this.
+      } @else {
+        {{ outsideCount() }} objects stick out of the bed; those plates can't be printed like this.
+      }
+    </div>
+  }
+  @if (sliceId()) {
+    <p class="small text-body-secondary mb-0" data-cy="send-dialog-sliced">
+      The slice result comes along, so it isn't sliced again.
+    </p>
+  } @else {
+    <p class="small text-body-secondary mb-0" data-cy="send-dialog-not-sliced">
+      It isn't sliced as it is now: the server slices it after sending.
+    </p>
+  }
+  @if (sendError(); as message) {
+    <div class="alert alert-danger small py-2 mt-3 mb-0" role="alert" data-cy="send-dialog-error">
+      {{ message }}
+    </div>
+  }
+</div>
+
+<div class="modal-footer">
+  <button
+    type="button"
+    class="btn btn-outline-secondary"
+    (click)="cancel()"
+    data-cy="send-dialog-cancel"
+  >
+    Cancel
+  </button>
+  <button
+    type="button"
+    class="btn btn-primary"
+    [disabled]="!canSend()"
+    (click)="send()"
+    data-cy="send-dialog-send"
+  >
+    @if (sending()) {
+      <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+    }
+    {{ confirmLabel() }}
+  </button>
+</div>

@@ -2,6 +2,7 @@ package com.beauver.printbridge.slicing;
 
 import com.beauver.printbridge.modelfile.threemf.ProjectSettings;
 import com.beauver.printbridge.settings.SlicingSettings;
+import com.beauver.printbridge.settings.WebSlicerAccess;
 import com.beauver.printbridge.settings.printer.BuildPlate;
 import com.beauver.printbridge.settings.printer.PrinterSettings;
 import com.beauver.printbridge.slicing.dto.ResliceChoiceDto;
@@ -97,7 +98,8 @@ class CustomResliceServiceTest {
 
     @Test
     void aNozzleThatIsNoLongerOwnedFailsTheJob() {
-        SlicingSettings settings = new SlicingSettings(true, Duration.ofMinutes(10), PRINTERS, P1S);
+        SlicingSettings settings =
+                new SlicingSettings(true, Duration.ofMinutes(10), PRINTERS, P1S, WebSlicerAccess.OFF, false);
         assertNull(SlicingService.missingChoice(new CustomSlice("Bambu Lab A1", NOZZLE_04, null, null), settings));
         assertEquals("The chosen 0.2 mm nozzle isn't owned on Bambu Lab A1 any more",
                 SlicingService.missingChoice(new CustomSlice("Bambu Lab A1", NOZZLE_02, null, null), settings));

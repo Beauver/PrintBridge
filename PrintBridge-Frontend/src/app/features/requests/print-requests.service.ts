@@ -207,6 +207,20 @@ export class PrintRequestsService {
     );
   }
 
+  /** The saved G-code of one plate of a file (#112, admin). */
+  downloadGcode(requestId: number, fileId: number, plate: number): Observable<Blob> {
+    return this.http.get(`/api/requests/${requestId}/files/${fileId}/gcode/${plate}`, {
+      responseType: 'blob',
+    });
+  }
+
+  /** Every saved plate G-code of a file in one ZIP (#112, admin). */
+  downloadAllGcode(requestId: number, fileId: number): Observable<Blob> {
+    return this.http.get(`/api/requests/${requestId}/files/${fileId}/gcode.zip`, {
+      responseType: 'blob',
+    });
+  }
+
   downloadFile(requestId: number, fileId: number): Observable<Blob> {
     return this.http.get(`/api/requests/${requestId}/files/${fileId}`, { responseType: 'blob' });
   }

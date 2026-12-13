@@ -23,7 +23,8 @@ public class ModelInfoMapper {
     private static PlateDto toDto(PlateDetails plate) {
         List<FilamentDto> filaments = plate.filaments().stream().map(ModelInfoMapper::toDto).toList();
         return new PlateDto(plate.index(), plate.name(), plate.width(), plate.depth(), plate.height(), plate.grams(),
-                plate.estimated(), plate.printSeconds(), plate.fits(), filaments, plate.sliceError());
+                plate.estimated(), plate.printSeconds(), plate.fits(), filaments, plate.sliceError(),
+                plate.gcodeSaved());
     }
 
     private static FilamentDto toDto(FilamentUsage filament) {

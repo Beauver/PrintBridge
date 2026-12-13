@@ -66,6 +66,16 @@ function uploadedFiles(request: PrintRequest): UploadedFile[] {
 }
 
 /** "1 file", "3 files" */
+/** `part.3mf` → `part`, without slashes: the start of a G-code download's name (#112). */
+export function downloadBaseName(filename: string): string {
+  let name = filename;
+  const dot = filename.lastIndexOf('.');
+  if (dot > 0) {
+    name = filename.substring(0, dot);
+  }
+  return name.replace(/[\\/]/g, '_');
+}
+
 function counted(count: number, singular: string, plural: string): string {
   if (count === 1) {
     return `${count} ${singular}`;
@@ -410,6 +420,35 @@ export class RequestDetailPage implements OnInit, HasPendingUploads {
       error: (err: unknown) => {
         this.downloadingId.set(null);
         this.error.set(errorMessage(err, 'Could not download the file.'));
+      },
+    });
+  }
+
+  /** One plate's saved G-code (#112, admin), named like the backend names it. */
+  protected downloadGcode(file: UploadedFile, plate: number): void {
+    this.error.set(null);
+    this.requestsService.downloadGcode(this.id(), file.id, plate).subscribe({
+      next: (blob) => {
+        this.fileSaver.save(
+          blob,
+          `${downloadBaseName(file.originalFilename)}-plate-${plate}.gcode`,
+        );
+      },
+      error: (err: unknown) => {
+        this.error.set(errorMessage(err, 'Could not download the G-code.'));
+      },
+    });
+  }
+
+  /** Every plate's saved G-code of a file in one ZIP (#112, admin). */
+  protected downloadAllGcode(file: UploadedFile): void {
+    this.error.set(null);
+    this.requestsService.downloadAllGcode(this.id(), file.id).subscribe({
+      next: (blob) => {
+        this.fileSaver.save(blob, `${downloadBaseName(file.originalFilename)}-gcode.zip`);
+      },
+      error: (err: unknown) => {
+        this.error.set(errorMessage(err, 'Could not download the G-code.'));
       },
     });
   }

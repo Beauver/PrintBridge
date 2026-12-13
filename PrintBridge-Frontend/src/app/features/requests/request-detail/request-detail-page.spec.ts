@@ -14,13 +14,15 @@ import { SliceStatus } from '../../../core/models/model-info.model';
 import { PrintRequestsService, UploadEvent } from '../print-requests.service';
 import { AddFiles } from './add-files/add-files';
 import { ResliceDialog } from './reslice-dialog/reslice-dialog';
-import { RequestDetailPage, SLICING_POLL_MS } from './request-detail-page';
+import { downloadBaseName, RequestDetailPage, SLICING_POLL_MS } from './request-detail-page';
 import { SpoolmanFilamentsService } from '../spoolman-filaments.service';
 
 describe('RequestDetailPage', () => {
   const requestsService = {
     get: vi.fn(),
     downloadFile: vi.fn(),
+    downloadGcode: vi.fn(),
+    downloadAllGcode: vi.fn(),
     delete: vi.fn(),
     uploadConfig: vi.fn(),
     addFile: vi.fn(),
@@ -264,6 +266,43 @@ describe('RequestDetailPage', () => {
       expect(page['error']()).toBe('File not found');
       expect(page['downloadingId']()).toBeNull();
       expect(fileSaver.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('G-code', () => {
+    it('saves one plate or every plate under the file name', () => {
+      const blob = new Blob(['G1']);
+      requestsService.downloadGcode.mockReturnValue(of(blob));
+      requestsService.downloadAllGcode.mockReturnValue(of(blob));
+      const page = create();
+
+      page['downloadGcode'](UPLOADED_FILE, 2);
+      expect(requestsService.downloadGcode).toHaveBeenCalledWith(4, 7, 2);
+      expect(fileSaver.save).toHaveBeenCalledWith(blob, 'benchy-plate-2.gcode');
+
+      page['downloadAllGcode'](UPLOADED_FILE);
+      expect(requestsService.downloadAllGcode).toHaveBeenCalledWith(4, 7);
+      expect(fileSaver.save).toHaveBeenCalledWith(blob, 'benchy-gcode.zip');
+    });
+
+    it('shows why the G-code could not be downloaded', () => {
+      requestsService.downloadGcode.mockReturnValue(
+        httpError(404, 'This plate has no saved G-code'),
+      );
+      requestsService.downloadAllGcode.mockReturnValue(httpError(403, 'Forbidden'));
+      const page = create();
+
+      page['downloadGcode'](UPLOADED_FILE, 1);
+      expect(page['error']()).toBe('This plate has no saved G-code');
+      page['downloadAllGcode'](UPLOADED_FILE);
+      expect(page['error']()).toBe('Forbidden');
+      expect(fileSaver.save).not.toHaveBeenCalled();
+    });
+
+    it('names downloads after the file without its extension', () => {
+      expect(downloadBaseName('part.v2.3mf')).toBe('part.v2');
+      expect(downloadBaseName('.hidden')).toBe('.hidden');
+      expect(downloadBaseName('a/b\\c')).toBe('a_b_c');
     });
   });
 

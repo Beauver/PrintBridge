@@ -11,6 +11,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { FilamentInfo, ModelInfo, PlateInfo } from '../../../../core/models/model-info.model';
 import { PreviewColor } from '../../../../core/models/model-preview.model';
+import { WebSlicerAccessService } from '../../../../core/web-slicer/web-slicer-access.service';
 import {
   ColorSlot,
   FilamentChoice,
@@ -44,6 +45,7 @@ import {
 })
 export class ModelInfoCard implements OnInit {
   private readonly previewService = inject(ModelPreviewService);
+  private readonly webSlicer = inject(WebSlicerAccessService);
 
   readonly info = input.required<ModelInfo>();
   /** The request and file this is about, for the 3D preview and plate images. */
@@ -53,6 +55,10 @@ export class ModelInfoCard implements OnInit {
   readonly isAdmin = input(false);
   /** "Re-slice with…" (#21): the page opens the dialog. */
   readonly resliceWith = output<void>();
+  /** The plate whose saved G-code the admin downloads (#112); the page downloads it. */
+  readonly gcodeDownload = output<number>();
+  /** The admin downloads every plate's saved G-code in one ZIP (#112). */
+  readonly allGcodeDownload = output<void>();
   /** Shown in the header; "Model" without one. */
   readonly filename = input<string | null>(null);
   /** Copies of this file, shown as "× 3". */
@@ -147,6 +153,22 @@ export class ModelInfoCard implements OnInit {
 
   protected thumbnail(plate: PlateInfo): string | null {
     return this.thumbnails().get(plate.index) ?? null;
+  }
+
+  /** The plates whose saved G-code the admin can download (#112). */
+  protected readonly gcodePlates = computed(() => {
+    if (!this.isAdmin()) {
+      return [];
+    }
+    return this.info().plates.filter(hasSavedGcode);
+  });
+
+  protected downloadGcode(plate: PlateInfo): void {
+    this.gcodeDownload.emit(plate.index);
+  }
+
+  protected downloadAllGcode(): void {
+    this.allGcodeDownload.emit();
   }
 
   protected readonly analyzed = computed(() => {
@@ -316,6 +338,15 @@ export class ModelInfoCard implements OnInit {
       return null;
     }
     return slicing.error;
+  });
+
+  /** "Open in slicer" (#108): while the web slicer is available, for files that could be read. */
+  protected readonly canOpenInSlicer = computed(() => {
+    return this.webSlicer.available() && this.info().status === 'ANALYZED';
+  });
+
+  protected readonly slicerLink = computed(() => {
+    return ['/slicer/requests', this.requestId(), 'files', this.fileId()];
   });
 
   protected readonly canReslice = computed(() => {
@@ -555,4 +586,8 @@ export class ModelInfoCard implements OnInit {
   protected requestResliceWith(): void {
     this.resliceWith.emit();
   }
+}
+
+function hasSavedGcode(plate: PlateInfo): boolean {
+  return plate.gcodeSaved;
 }

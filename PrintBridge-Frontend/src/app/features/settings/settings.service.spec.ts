@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { PrinterInput } from '../../core/models/settings.model';
+import { PrinterInput, SlicingSettings } from '../../core/models/settings.model';
 import { SettingsService } from './settings.service';
 
 describe('SettingsService', () => {
@@ -24,7 +24,12 @@ describe('SettingsService', () => {
     service.get().subscribe();
     http.expectOne({ method: 'GET', url: '/api/settings' }).flush({});
 
-    const slicing = { enabled: true, timeoutMinutes: 10 };
+    const slicing: SlicingSettings = {
+      enabled: true,
+      timeoutMinutes: 10,
+      webSlicer: 'EVERYONE',
+      saveGcode: false,
+    };
     service.updateSlicing(slicing).subscribe();
     const update = http.expectOne({ method: 'PUT', url: '/api/settings/slicing' });
     expect(update.request.body).toEqual(slicing);
