@@ -36,6 +36,8 @@ export interface EditorCanvasHandle {
     selectedId: number | null,
     frame: boolean,
   ): void;
+  /** Shows another bed (another printer was chosen, #109). */
+  setBed(bed: PreviewBed | null): void;
   /** Whether clicking picks a face to lay flat instead of selecting. */
   setLayFlatMode(on: boolean): void;
   dispose(): void;

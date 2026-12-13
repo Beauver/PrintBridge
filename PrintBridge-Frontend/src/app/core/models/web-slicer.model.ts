@@ -49,3 +49,97 @@ export interface EditorScene {
   plates: PreviewPlate[];
   objects: SceneObject[];
 }
+
+/** An owned printer the editor can slice on (#109), with the bed the editor then shows. */
+export interface EditorPrinter {
+  id: number;
+  model: string;
+  ownedNozzles: number[];
+  defaultNozzle: number;
+  /** Its own process and filament profiles. */
+  process: string | null;
+  filament: string | null;
+  bed: PreviewBed;
+}
+
+/** Infill (%), wall loops and supports; null where a profile leaves it to OrcaSlicer's default. */
+export interface SliceOverrides {
+  infill: number | null;
+  wallLoops: number | null;
+  supports: boolean | null;
+}
+
+/**
+ * A printer, nozzle and profiles to slice with (#109). With `projectSettings` the project's own
+ * process is used and `process` is ignored; with `projectFilaments` the project's filaments.
+ */
+export interface EditorSliceChoice {
+  printerId: number | null;
+  nozzle: number | null;
+  projectSettings: boolean;
+  process: string | null;
+  projectFilaments: boolean;
+  filament: string | null;
+}
+
+/** What the editor's slice settings offer for a model (#109). */
+export interface EditorSliceOptions {
+  printers: EditorPrinter[];
+  /** A Bambu Studio / OrcaSlicer project with saved settings. */
+  project: boolean;
+  projectPrinter: string | null;
+  projectNozzle: number | null;
+  start: EditorSliceChoice;
+  /** The designer's values; null for other files. */
+  projectOverrides: SliceOverrides | null;
+}
+
+/** The slice settings as the editor sends them: a choice plus every override filled in. */
+export interface EditorSliceSettings extends EditorSliceChoice {
+  overrides: { infill: number; wallLoops: number; supports: boolean };
+}
+
+/** Where the editor put an object; `placement` as in {@link SceneObject}. */
+export interface PlacedObject {
+  buildItem: number;
+  plate: number;
+  placement: number[];
+}
+
+/** Slice the editor's arrangement: the settings and every plate and object (#109). */
+export interface EditorSliceRequest extends EditorSliceSettings {
+  plates: PreviewPlate[];
+  objects: PlacedObject[];
+}
+
+/** One sliced plate: the numbers, or why OrcaSlicer refused it in `error`. */
+export interface EditorSlicePlate {
+  /** The editor's plate index. */
+  index: number;
+  name: string | null;
+  grams: number | null;
+  printSeconds: number | null;
+  filaments: { type: string | null; color: string | null; grams: number | null }[];
+  error: string | null;
+}
+
+export type EditorSliceStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED';
+
+/** An editor slice (#109); plates, totals and price only once it is DONE. */
+export interface EditorSlice {
+  id: string;
+  status: EditorSliceStatus;
+  error: string | null;
+  printer: string;
+  nozzle: number;
+  plates: EditorSlicePlate[];
+  grams: number | null;
+  printSeconds: number | null;
+  /** For one copy, with the pricing settings; null without an automatic price. */
+  price: { amount: number; partial: boolean } | null;
+  currency: string | null;
+}
+
+/** The file an editor works on: a draft of the Slicer page, or a request file. */
+export type EditorSource =
+  { kind: 'draft'; draftId: number } | { kind: 'requestFile'; requestId: number; fileId: number };

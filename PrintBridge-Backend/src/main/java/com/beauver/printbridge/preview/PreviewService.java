@@ -114,7 +114,8 @@ public class PreviewService {
                 .orElseThrow(() -> new UnprocessableContentException(NOT_AVAILABLE));
     }
 
-    private static PreviewBed bed(PrinterSettings printer) {
+    /** The bed of a printer, as previews and the editor (#109) use it. */
+    public static PreviewBed bed(PrinterSettings printer) {
         BuildPlate plate = printer.buildPlate();
         return new PreviewBed(plate.x(), plate.y(), plate.z());
     }

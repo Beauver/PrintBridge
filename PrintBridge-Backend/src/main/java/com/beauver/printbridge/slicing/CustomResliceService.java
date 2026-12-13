@@ -101,7 +101,7 @@ public class CustomResliceService {
     }
 
     /** The project's own process only on the printer and nozzle it was made for. */
-    static boolean ownSettingsPossible(Optional<ProjectSettings> project, String printer, BigDecimal nozzle) {
+    public static boolean ownSettingsPossible(Optional<ProjectSettings> project, String printer, BigDecimal nozzle) {
         if (project.isEmpty()) {
             return false;
         }
@@ -115,8 +115,8 @@ public class CustomResliceService {
      * nozzle the file was last sliced on, else the default printer and its default nozzle. The
      * profiles are the printer's own, or the project's where that's possible.
      */
-    static ResliceChoiceDto start(List<PrinterSettings> printers, PrinterSettings defaultPrinter,
-                                  Optional<ProjectSettings> project, SliceResult result) {
+    public static ResliceChoiceDto start(List<PrinterSettings> printers, PrinterSettings defaultPrinter,
+                                         Optional<ProjectSettings> project, SliceResult result) {
         if (result != null && result.custom) {
             Optional<PrinterSettings> chosen = byModel(printers, result.chosenPrinter);
             if (chosen.isPresent() && chosen.get().owns(result.chosenNozzle)) {

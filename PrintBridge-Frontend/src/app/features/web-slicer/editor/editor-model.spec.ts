@@ -3,6 +3,8 @@ import { cubePart, movedBy } from '../../../../testing/fixtures';
 import { SceneObject } from '../../../core/models/web-slicer.model';
 import {
   addPlate,
+  placementValues,
+  recentre,
   ARRANGE_SPACING,
   arrange,
   canRemovePlate,
@@ -209,5 +211,21 @@ describe('editor model', () => {
         return object.plate;
       }),
     ).toEqual([1, 2]);
+  });
+
+  it('turns a matrix back into a 3MF transform', () => {
+    const values = [0, 1, 0, -1, 0, 0, 0, 0, 2, 10, 20, 30];
+    expect(placementValues(placementMatrix(values))).toEqual(values);
+  });
+
+  it('moves a plate as a whole to the middle of a bed', () => {
+    const footprints = [
+      { id: 0, bounds: new Box3(new Vector3(100, 100, 0), new Vector3(110, 110, 10)) },
+      { id: 1, bounds: new Box3(new Vector3(150, 100, 0), new Vector3(170, 120, 20)) },
+    ];
+    const moves = recentre(footprints, { x: 180, y: 180, z: 180 });
+    expect(moves.get(0)).toEqual({ x: -45, y: -20, z: 0 });
+    expect(moves.get(1)).toEqual({ x: -45, y: -20, z: 0 });
+    expect(recentre([], { x: 180, y: 180, z: 180 }).size).toBe(0);
   });
 });

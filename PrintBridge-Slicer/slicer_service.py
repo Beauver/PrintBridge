@@ -384,6 +384,23 @@ def parse_plates(text):
     return plates
 
 
+def process_settings(index, name):
+    """The settings of a process profile the backend may override, so the web slicer can show them."""
+    profile = index.resolve("process", name)
+    if profile is None:
+        raise BadRequest(f"Unknown process profile: {name}")
+    return {key: first_value(profile.get(key)) for key in sorted(ALLOWED_OVERRIDES)}
+
+
+def first_value(value):
+    """Profiles keep some settings as one-element lists; None when the profile leaves it to the default."""
+    if isinstance(value, list):
+        return str(value[0]) if value else None
+    if value is None:
+        return None
+    return str(value)
+
+
 def parse_overrides(text):
     if not text:
         return {}
@@ -422,6 +439,8 @@ class Handler(BaseHTTPRequestHandler):
                     "processes": self.index.compatible("process", machine),
                     "filaments": self.index.compatible("filament", machine),
                 })
+            elif url.path == "/process-settings":
+                self.send_json(process_settings(self.index, params.get("name", [""])[0]))
             else:
                 self.send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
         except BadRequest as error:

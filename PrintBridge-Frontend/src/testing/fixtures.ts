@@ -9,9 +9,15 @@ import {
   UploadedFile,
 } from '../app/core/models/print-request.model';
 import { Printer, Settings } from '../app/core/models/settings.model';
-import { SlicerPrinter } from '../app/core/models/slicer.model';
+import { SlicerPrinter, SlicerProfiles } from '../app/core/models/slicer.model';
 import { FilamentChoice, SpoolmanFilament } from '../app/core/models/spoolman.model';
-import { EditorScene, ScenePart, SlicerDraft } from '../app/core/models/web-slicer.model';
+import {
+  EditorScene,
+  EditorSlice,
+  EditorSliceOptions,
+  ScenePart,
+  SlicerDraft,
+} from '../app/core/models/web-slicer.model';
 
 export const ADMIN: User = {
   id: 1,
@@ -398,4 +404,78 @@ export const CUBE_DRAFT: SlicerDraft = {
   sizeBytes: 2048,
   createdAt: '2026-12-13T10:00:00Z',
   expiresAt: '2026-12-14T10:00:00Z',
+};
+
+/** Slice settings of a plain model: two printers, the second with a smaller bed. */
+export const EDITOR_SLICE_OPTIONS: EditorSliceOptions = {
+  printers: [
+    {
+      id: 1,
+      model: 'Bambu Lab P1S',
+      ownedNozzles: [0.4, 0.6],
+      defaultNozzle: 0.4,
+      process: '0.20mm Standard @BBL X1C',
+      filament: 'Bambu PLA Basic @BBL X1C',
+      bed: { x: 256, y: 256, z: 250 },
+    },
+    {
+      id: 2,
+      model: 'Bambu Lab A1 mini',
+      ownedNozzles: [0.4],
+      defaultNozzle: 0.4,
+      process: null,
+      filament: null,
+      bed: { x: 180, y: 180, z: 180 },
+    },
+  ],
+  project: false,
+  projectPrinter: null,
+  projectNozzle: null,
+  start: {
+    printerId: 1,
+    nozzle: 0.4,
+    projectSettings: false,
+    process: '0.20mm Standard @BBL X1C',
+    projectFilaments: false,
+    filament: 'Bambu PLA Basic @BBL X1C',
+  },
+  projectOverrides: null,
+};
+
+/** A finished editor slice: plate 1 sliced, plate 2 refused. */
+export const EDITOR_SLICE: EditorSlice = {
+  id: 'b7d2c1f0-0000-4000-8000-000000000001',
+  status: 'DONE',
+  error: null,
+  printer: 'Bambu Lab P1S',
+  nozzle: 0.4,
+  plates: [
+    {
+      index: 1,
+      name: 'Lid',
+      grams: 12.5,
+      printSeconds: 3600,
+      filaments: [{ type: 'PLA', color: '#FF0000', grams: 12.5 }],
+      error: null,
+    },
+    {
+      index: 2,
+      name: null,
+      grams: null,
+      printSeconds: null,
+      filaments: [],
+      error: 'Nothing to print on this plate',
+    },
+  ],
+  grams: 12.5,
+  printSeconds: 3600,
+  price: { amount: 1.25, partial: false },
+  currency: 'EUR',
+};
+
+/** The profiles of the P1S with a 0.4 mm nozzle. */
+export const SLICER_PROFILES: SlicerProfiles = {
+  machine: 'Bambu Lab P1S 0.4 nozzle',
+  processes: ['0.20mm Standard @BBL X1C', '0.16mm Optimal @BBL X1C'],
+  filaments: ['Bambu PLA Basic @BBL X1C', 'Generic PETG @BBL X1C'],
 };

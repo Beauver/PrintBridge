@@ -3,7 +3,14 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { errorMessage } from '../../core/http/api-error';
 import { EditorScene, SlicerDraft } from '../../core/models/web-slicer.model';
-import { CUBE_DRAFT, CUBE_SCENE, encodeScene } from '../../../testing/fixtures';
+import {
+  CUBE_DRAFT,
+  CUBE_SCENE,
+  EDITOR_SLICE,
+  EDITOR_SLICE_OPTIONS,
+  encodeScene,
+  SLICER_PROFILES,
+} from '../../../testing/fixtures';
 import { WebSlicerService } from './web-slicer.service';
 
 describe('WebSlicerService', () => {
@@ -79,5 +86,47 @@ describe('WebSlicerService', () => {
       .flush(buffer, { status: 422, statusText: 'Unprocessable' });
 
     expect(message).toBe('This model is too detailed for the slicer');
+  });
+
+  it('asks for slice options of a draft or a request file', () => {
+    service.getSliceOptions({ kind: 'draft', draftId: 5 }).subscribe();
+    http.expectOne('/api/web-slicer/drafts/5/slice-options').flush(EDITOR_SLICE_OPTIONS);
+
+    service.getSliceOptions({ kind: 'requestFile', requestId: 1, fileId: 7 }).subscribe();
+    http.expectOne('/api/web-slicer/requests/1/files/7/slice-options').flush(EDITOR_SLICE_OPTIONS);
+  });
+
+  it('asks for profiles and the overrides of a process', () => {
+    service.getProfiles(1, 0.4).subscribe();
+    http.expectOne('/api/web-slicer/profiles?printerId=1&nozzle=0.4').flush(SLICER_PROFILES);
+
+    service.getProcessOverrides('0.20mm Standard').subscribe();
+    http
+      .expectOne((request) => {
+        return (
+          request.url === '/api/web-slicer/process-overrides' &&
+          request.params.get('process') === '0.20mm Standard'
+        );
+      })
+      .flush({ infill: 15, wallLoops: 2, supports: false });
+  });
+
+  it('starts a slice and follows it', () => {
+    const request = {
+      ...EDITOR_SLICE_OPTIONS.start,
+      overrides: { infill: 15, wallLoops: 2, supports: false },
+      plates: CUBE_SCENE.plates,
+      objects: [{ buildItem: 0, plate: 1, placement: CUBE_SCENE.objects[0].placement }],
+    };
+    service.slice({ kind: 'requestFile', requestId: 1, fileId: 7 }, request).subscribe();
+    const post = http.expectOne({
+      method: 'POST',
+      url: '/api/web-slicer/requests/1/files/7/slices',
+    });
+    expect(post.request.body).toEqual(request);
+    post.flush(EDITOR_SLICE);
+
+    service.getSlice(EDITOR_SLICE.id).subscribe();
+    http.expectOne(`/api/web-slicer/slices/${EDITOR_SLICE.id}`).flush(EDITOR_SLICE);
   });
 });

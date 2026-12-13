@@ -20,11 +20,14 @@ class DraftCleanupTest {
     @Mock
     WebSlicerService service;
 
+    @Mock
+    EditorSliceService slices;
+
     @InjectMocks
     DraftCleanup cleanup;
 
     @Test
-    void deletesTheExpiredDraftsNow() {
+    void deletesTheExpiredDraftsAndOldSlicesNow() {
         when(service.deleteExpiredDrafts(any(Instant.class))).thenReturn(2).thenReturn(0);
         Instant before = Instant.now();
 
@@ -32,5 +35,6 @@ class DraftCleanupTest {
         cleanup.deleteExpired();
 
         verify(service, times(2)).deleteExpiredDrafts(argThat(now -> !now.isBefore(before)));
+        verify(slices, times(2)).deleteOldSlices(argThat(now -> !now.isBefore(before)));
     }
 }

@@ -11,9 +11,13 @@ import jakarta.inject.Singleton;
 import jakarta.enterprise.inject.Alternative;
 
 import java.math.BigDecimal;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
@@ -27,6 +31,9 @@ import java.util.function.Function;
 public class FakeSlicerClient extends SlicerClient {
 
     public final List<SlicePlan> plans = new CopyOnWriteArrayList<>();
+    /** The files that were sliced, as they were sent (the editor's are deleted afterwards). */
+    public final List<byte[]> files = new CopyOnWriteArrayList<>();
+    public Map<String, String> processSettings;
     public boolean configured;
     public RuntimeException failure;
     public Function<SlicePlan, SliceResponse> answer;
@@ -37,6 +44,8 @@ public class FakeSlicerClient extends SlicerClient {
 
     public final void reset() {
         plans.clear();
+        files.clear();
+        processSettings = Map.of("sparse_infill_density", "15%", "wall_loops", "2", "enable_support", "0");
         configured = true;
         failure = null;
         answer = plan -> new SliceResponse(plan.plates().stream()
@@ -71,8 +80,19 @@ public class FakeSlicerClient extends SlicerClient {
     }
 
     @Override
+    public Map<String, String> processSettings(String process) {
+        throwIfFailing();
+        return processSettings;
+    }
+
+    @Override
     public SliceResponse slice(Path file, SlicePlan plan, Duration timeout) {
         plans.add(plan);
+        try {
+            files.add(Files.readAllBytes(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         throwIfFailing();
         return answer.apply(plan);
     }

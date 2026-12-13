@@ -1,11 +1,20 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable } from 'rxjs';
 import { readErrorBody } from '../../core/http/binary-error';
-import { EditorScene, SlicerDraft } from '../../core/models/web-slicer.model';
+import { SlicerProfiles } from '../../core/models/slicer.model';
+import {
+  EditorScene,
+  EditorSlice,
+  EditorSliceOptions,
+  EditorSliceRequest,
+  EditorSource,
+  SliceOverrides,
+  SlicerDraft,
+} from '../../core/models/web-slicer.model';
 import { decodeScene } from '../../shared/model-viewer/scene-decoder';
 
-/** The web slicer's drafts and the scenes the editor loads (#108). */
+/** The web slicer's drafts, the scenes the editor loads (#108) and slicing from the editor (#109). */
 @Injectable({ providedIn: 'root' })
 export class WebSlicerService {
   private readonly http = inject(HttpClient);
@@ -39,4 +48,37 @@ export class WebSlicerService {
       })
       .pipe(map(decodeScene), catchError(readErrorBody));
   }
+
+  /** What the slice settings offer for the editor's file (#109). */
+  getSliceOptions(source: EditorSource): Observable<EditorSliceOptions> {
+    return this.http.get<EditorSliceOptions>(`${sourcePath(source)}/slice-options`);
+  }
+
+  /** The process and filament profiles of an owned printer and nozzle. */
+  getProfiles(printerId: number, nozzle: number): Observable<SlicerProfiles> {
+    const params = new HttpParams().set('printerId', printerId).set('nozzle', nozzle);
+    return this.http.get<SlicerProfiles>('/api/web-slicer/profiles', { params });
+  }
+
+  /** Infill, walls and supports of a process profile, to start the overrides from. */
+  getProcessOverrides(process: string): Observable<SliceOverrides> {
+    const params = new HttpParams().set('process', process);
+    return this.http.get<SliceOverrides>('/api/web-slicer/process-overrides', { params });
+  }
+
+  /** Queues the arrangement for slicing; replaces the user's slice that is still waiting. */
+  slice(source: EditorSource, request: EditorSliceRequest): Observable<EditorSlice> {
+    return this.http.post<EditorSlice>(`${sourcePath(source)}/slices`, request);
+  }
+
+  getSlice(id: string): Observable<EditorSlice> {
+    return this.http.get<EditorSlice>(`/api/web-slicer/slices/${id}`);
+  }
+}
+
+function sourcePath(source: EditorSource): string {
+  if (source.kind === 'draft') {
+    return `/api/web-slicer/drafts/${source.draftId}`;
+  }
+  return `/api/web-slicer/requests/${source.requestId}/files/${source.fileId}`;
 }

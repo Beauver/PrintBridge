@@ -75,6 +75,12 @@ export function placementMatrix(placement: readonly number[]): Matrix4 {
   );
 }
 
+/** A Three.js matrix as a 3MF transform (row vectors, translation last): {@link placementMatrix} reversed. */
+export function placementValues(matrix: Matrix4): number[] {
+  const e = matrix.elements;
+  return [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], e[12], e[13], e[14]];
+}
+
 /** The fixed shape of an object and the transform that puts it where the file had it. */
 export function readObject(object: SceneObject): {
   shape: ObjectShape;
@@ -259,6 +265,26 @@ export function arrange(
       y: centreY - depth / 2 + target.y - current.y,
       z: 0,
     });
+  }
+  return moves;
+}
+
+/**
+ * Moves a plate's objects together so the middle of all their boxes is the middle of `bed`: what
+ * a plate keeps when the bed changes (another printer, #109). Returns how far to move each object.
+ */
+export function recentre(footprints: readonly Footprint[], bed: PreviewBed): Map<number, Vector> {
+  const moves = new Map<number, Vector>();
+  if (footprints.length === 0) {
+    return moves;
+  }
+  const all = new Box3();
+  for (const footprint of footprints) {
+    all.union(footprint.bounds);
+  }
+  const centre = all.getCenter(new Vector3());
+  for (const footprint of footprints) {
+    moves.set(footprint.id, { x: bed.x / 2 - centre.x, y: bed.y / 2 - centre.y, z: 0 });
   }
   return moves;
 }

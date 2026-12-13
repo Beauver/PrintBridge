@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -66,6 +67,18 @@ public class SlicerClient {
         return get("/profiles?" + query(Map.of("printer", printer, "nozzle", nozzle.toPlainString())),
                 new TypeReference<>() {
                 });
+    }
+
+    /**
+     * The settings of a process profile the web slicer can override (#109), as OrcaSlicer writes
+     * them; a setting the profile leaves to OrcaSlicer's default is missing.
+     */
+    public Map<String, String> processSettings(String process) {
+        Map<String, String> settings = get("/process-settings?" + query(Map.of("name", process)),
+                new TypeReference<Map<String, String>>() {
+                });
+        settings.values().removeIf(Objects::isNull);
+        return settings;
     }
 
     /** Slices a file plate by plate; waits at most {@code timeout} (plus a little for the transfer). */

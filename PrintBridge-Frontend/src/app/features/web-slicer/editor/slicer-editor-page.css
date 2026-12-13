@@ -1,3 +1,8 @@
+/* Wider than other pages: slicing, the 3D view and the object cards side by side. */
+.editor-page {
+  max-width: 1800px;
+}
+
 /* The canvas fills this box; Three.js sizes it from here. */
 .editor-canvas {
   height: 70vh;

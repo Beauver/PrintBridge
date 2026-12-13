@@ -34,6 +34,9 @@ public class SliceWorker {
     @Inject
     SlicerClient client;
 
+    @Inject
+    PrioritySliceQueue priority;
+
     /** Off in tests, which call {@link #drain()} themselves. */
     @ConfigProperty(name = "printbridge.slicing.worker-autostart", defaultValue = "true")
     boolean autostart;
@@ -59,16 +62,37 @@ public class SliceWorker {
         }
     }
 
-    /** Runs jobs until the queue is empty (or slicing is switched off); returns how many ran. */
+    /**
+     * Runs jobs until the queue is empty (or slicing is switched off); returns how many ran.
+     * Someone's waiting for a priority slice (#109), so those go first, also between files.
+     */
     public int drain() {
         int count = 0;
-        Optional<SliceJob> job = service.claimNext();
-        while (job.isPresent()) {
+        while (true) {
+            Optional<PrioritySlice> first = priority.next();
+            if (first.isPresent()) {
+                run(first.get());
+                count++;
+                continue;
+            }
+            Optional<SliceJob> job = service.claimNext();
+            if (job.isEmpty()) {
+                return count;
+            }
             run(job.get());
             count++;
-            job = service.claimNext();
         }
-        return count;
+    }
+
+    private void run(PrioritySlice slice) {
+        try {
+            slice.completed(client.slice(slice.file(), slice.plan(), slice.timeout()));
+        } catch (SlicerException e) {
+            slice.failed(e.getMessage());
+        } catch (RuntimeException e) {
+            Log.error("A priority slice failed unexpectedly", e);
+            slice.failed("Unexpected error while slicing");
+        }
     }
 
     private void run(SliceJob job) {

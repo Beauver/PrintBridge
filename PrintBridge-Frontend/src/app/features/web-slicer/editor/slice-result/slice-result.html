@@ -1,0 +1,107 @@
+@if (requestError()) {
+  <div class="alert alert-danger small py-2" role="alert" data-cy="slice-result-request-error">
+    {{ requestError() }}
+  </div>
+}
+@if (slice(); as slice) {
+  <div class="card" data-cy="slice-result">
+    <div class="card-body">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <h2 class="h6 card-title mb-0">Slice result</h2>
+        @if (outdated() && slice.status === 'DONE') {
+          <span class="badge text-bg-warning" data-cy="slice-result-outdated">
+            Edited since slicing
+          </span>
+        }
+      </div>
+      @if (slice.status === 'QUEUED') {
+        <div class="text-body-secondary small" data-cy="slice-result-waiting">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Waiting for
+          slicer…
+        </div>
+      } @else if (slice.status === 'RUNNING') {
+        <div class="text-body-secondary small" data-cy="slice-result-running">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Slicing…
+        </div>
+      } @else if (slice.status === 'FAILED') {
+        <div class="alert alert-danger small py-2 mb-0" data-cy="slice-result-failed">
+          {{ slice.error ?? 'Slicing failed.' }}
+        </div>
+      } @else {
+        <table class="table table-sm small mb-2" data-cy="slice-result-plates">
+          <thead>
+            <tr>
+              <th scope="col">Plate</th>
+              <th scope="col" class="text-end">Weight</th>
+              <th scope="col" class="text-end">Time</th>
+              <th scope="col">Filaments</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (plate of slice.plates; track plate.index) {
+              <tr data-cy="slice-result-plate">
+                <td>
+                  {{ plate.index }}
+                  @if (plate.name) {
+                    . {{ plate.name }}
+                  }
+                </td>
+                @if (plate.error) {
+                  <td colspan="3" class="text-danger" data-cy="slice-result-plate-error">
+                    {{ plate.error }}
+                  </td>
+                } @else {
+                  <td class="text-end">
+                    @if (plate.grams !== null) {
+                      {{ formatGrams(plate.grams) }}
+                    }
+                  </td>
+                  <td class="text-end">
+                    @if (plate.printSeconds !== null) {
+                      {{ formatDuration(plate.printSeconds) }}
+                    }
+                  </td>
+                  <td>
+                    @for (filament of plate.filaments; track $index) {
+                      <span
+                        class="swatch me-1"
+                        [style.background-color]="filament.color"
+                        [title]="filament.type ?? ''"
+                      ></span>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+          @if (slice.grams !== null) {
+            <tfoot>
+              <tr class="fw-semibold" data-cy="slice-result-total">
+                <td>Total</td>
+                <td class="text-end">{{ formatGrams(slice.grams) }}</td>
+                <td class="text-end">
+                  @if (slice.printSeconds !== null) {
+                    {{ formatDuration(slice.printSeconds) }}
+                  }
+                </td>
+                <td></td>
+              </tr>
+            </tfoot>
+          }
+        </table>
+        @if (price(); as price) {
+          <div class="small" data-cy="slice-result-price">
+            {{ price }}
+            <span class="text-body-secondary">
+              @if (slice.price?.partial) {
+                (partial estimate, one copy)
+              } @else {
+                (estimate, one copy)
+              }
+            </span>
+          </div>
+        }
+      }
+    </div>
+  </div>
+}

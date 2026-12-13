@@ -21,15 +21,15 @@ Packages under `com.beauver.printbridge`, one per domain:
 | `auth` | Login/refresh/logout, `CurrentUser`. `token`: JWT and refresh tokens, refresh cookie, stale-token filter. `setup`: first-run setup |
 | `user` | `User` entity, user management, password hashing |
 | `printrequest` | Print requests: entity, status flow, upload rules, access rules. `file`: the model files of a request |
-| `modelfile` | Reading model files. The package itself is what others use: file types and validation, `ModelAnalyzer`, `PreviewMeshReader`, read limits, `StoredModelFiles` (find a stored file by id). `analysis`: what an analysis returns. `stl`, `threemf`: the readers per format (Bambu Studio / OrcaSlicer projects are in `threemf`). `geometry`: bounds, transforms, mesh building. `mesh`: the preview mesh and its placement on the bed, and the editor scene of the web slicer (`EditorScene`, read by `EditorSceneReader`). `exception`: a file that can't be read or is too detailed |
+| `modelfile` | Reading model files. The package itself is what others use: file types and validation, `ModelAnalyzer`, `PreviewMeshReader`, read limits, `StoredModelFiles` (find a stored file by id). `analysis`: what an analysis returns. `stl`, `threemf`: the readers per format (Bambu Studio / OrcaSlicer projects are in `threemf`). `geometry`: bounds, transforms, mesh building. `mesh`: the preview mesh and its placement on the bed, and the editor scene of the web slicer (`EditorScene`, read by `EditorSceneReader`). `project`: writing an editor layout to a 3MF to slice (#109; the writers are in `threemf`). `exception`: a file that can't be read or is too detailed |
 | `modelinfo` | What is known about an uploaded file: stored analysis results, startup backfill |
 | `preview` | 3D preview: mesh encoding, preview before upload, mesh and plate images of request files |
 | `settings` | Admin-editable application settings (server slicing, upload limits, Spoolman switches, currency and pricing). `printer`: the owned printers with their build plate |
 | `spoolman` | Read-only Spoolman client, the cached filament list (`SpoolmanCatalog`) and the status / filament endpoints (#11) |
 | `pricing` | The price estimate (#72): `PricingStrategy` with `SpoolmanPrices` (Spoolman price per gram × markup) and `PricePerHundredGrams`, chosen by `PricingService` from the settings |
 | `filamentchoice` | The Spoolman filaments chosen per colour of a plate (or whole item), which colours a file has (`FilamentSlots`) and the grams a request needs of each filament |
-| `webslicer` | The web slicer (#108): who may use it, the drafts of the Slicer page (`SlicerDraft`, hourly `DraftCleanup`) and the editor scenes (`SceneEncoder`) |
-| `slicing` | Server slicing: planner (which printer/nozzle/profiles), background worker. `result`: stored results, which are also the job queue. `client`: client for the slicer service |
+| `webslicer` | The web slicer (#108): who may use it, the drafts of the Slicer page (`SlicerDraft`, hourly `DraftCleanup`), the editor scenes (`SceneEncoder`) and slicing the editor's layout (#109, `EditorSliceService`, results in memory) |
+| `slicing` | Server slicing: planner (which printer/nozzle/profiles), background worker. `result`: stored results, which are also the job queue. `PrioritySliceQueue`: in-memory jobs (the editor's, #109) served first. `client`: client for the slicer service |
 | `storage` | `FileStorage`: files on disk under `STORAGE_PATH` |
 | `common.error` | Domain exceptions and their HTTP mapping |
 | `common.validation` | Bean Validation constraints shared by DTOs: `@CurrencyCode` (ISO 4217, #75), `@MaxUtf8Bytes` (the password limit) |
@@ -79,7 +79,7 @@ Optional. OrcaSlicer's command line behind a small Python HTTP API (standard lib
 | Folder | Contents |
 |---|---|
 | `core/` | App-wide services: auth (service, interceptor, guards), setup status, whether the web slicer is available (`web-slicer/`), licence and source link, theme, file saving, models, HTTP error helper |
-| `features/<name>/` | One folder per page/feature: page component (`.ts` + `.html`) and its API service. `web-slicer/` (#108) is its own lazily loaded set of routes: the Slicer page, the editor (`editor-model.ts` for the placement maths, `editor-canvas.ts` for the Three.js view, loaded on demand like the preview) |
+| `features/<name>/` | One folder per page/feature: page component (`.ts` + `.html`) and its API service. `web-slicer/` (#108) is its own lazily loaded set of routes: the Slicer page, the editor (`editor-model.ts` for the placement maths, `editor-canvas.ts` for the Three.js view, loaded on demand like the preview; `slice-settings/` and `slice-result/` for slicing, #109) |
 | `layout/` | Navbar, footer (licence and source links), theme toggle |
 | `shared/` | Reusable pieces: `format/` (status labels/badges, file sizes, prices, model sizes/weights/times, filament names; numbers in the browser's locale, #75/#86), `forms/` (account form, field error texts), `price-tag/`, `model-viewer/` (the Three.js 3D preview, loaded on demand) |
 

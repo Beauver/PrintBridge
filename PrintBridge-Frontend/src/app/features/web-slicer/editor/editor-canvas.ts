@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   DirectionalLight,
   Group,
+  LineSegments,
   Material,
   Matrix3,
   Mesh,
@@ -62,10 +63,11 @@ export class EditorCanvas implements EditorCanvasHandle {
   private layFlatMode = false;
   private pointerDown: Vector2 | null = null;
   private dragging = false;
+  private bedGroup: Group | null = null;
 
   constructor(
     private readonly host: HTMLElement,
-    private readonly bed: PreviewBed | null,
+    private bed: PreviewBed | null,
     private readonly events: EditorCanvasEvents,
   ) {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
@@ -76,9 +78,7 @@ export class EditorCanvas implements EditorCanvasHandle {
     const sun = new DirectionalLight('#ffffff', 1.6);
     sun.position.set(-1, -2, 3);
     this.scene.add(sun);
-    if (bed) {
-      this.scene.add(bedLines(bed));
-    }
+    this.drawBed();
     this.scene.add(this.content);
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.addEventListener('change', () => {
@@ -169,6 +169,12 @@ export class EditorCanvas implements EditorCanvasHandle {
     if (frame) {
       this.frame();
     }
+    this.render();
+  }
+
+  setBed(bed: PreviewBed | null): void {
+    this.bed = bed;
+    this.drawBed();
     this.render();
   }
 
@@ -300,6 +306,18 @@ export class EditorCanvas implements EditorCanvasHandle {
     return this.raycaster.intersectObjects(candidates, false)[0] ?? null;
   }
 
+  private drawBed(): void {
+    if (this.bedGroup) {
+      this.scene.remove(this.bedGroup);
+      this.bedGroup.traverse(disposeLine);
+      this.bedGroup = null;
+    }
+    if (this.bed) {
+      this.bedGroup = bedLines(this.bed);
+      this.scene.add(this.bedGroup);
+    }
+  }
+
   private clear(): void {
     for (const node of this.nodes) {
       this.content.remove(node.holder);
@@ -326,6 +344,16 @@ export class EditorCanvas implements EditorCanvasHandle {
 
   private render(): void {
     this.renderer.render(this.scene, this.camera);
+  }
+}
+
+function disposeLine(object: Object3D): void {
+  if (object instanceof LineSegments) {
+    object.geometry.dispose();
+    const materials: Material[] = [object.material].flat();
+    for (const material of materials) {
+      material.dispose();
+    }
   }
 }
 

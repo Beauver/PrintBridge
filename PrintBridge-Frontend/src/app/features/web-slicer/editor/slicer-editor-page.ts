@@ -11,11 +11,19 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Subscription, timer } from 'rxjs';
 import { Vector3 } from 'three';
 import { errorMessage } from '../../../core/http/api-error';
-import { PreviewPlate } from '../../../core/models/model-preview.model';
+import { PreviewBed, PreviewPlate } from '../../../core/models/model-preview.model';
 import { RequestFile } from '../../../core/models/print-request.model';
-import { EditorScene, SlicerDraft } from '../../../core/models/web-slicer.model';
+import {
+  EditorScene,
+  EditorSlice,
+  EditorSliceSettings,
+  EditorSource,
+  PlacedObject,
+  SlicerDraft,
+} from '../../../core/models/web-slicer.model';
 import { PrintRequestsService } from '../../requests/print-requests.service';
 import { WebSlicerService } from '../web-slicer.service';
 import { BoundsCache } from './bounds-cache';
@@ -38,14 +46,22 @@ import {
   normalizeDegrees,
   ObjectShape,
   ObjectTransform,
+  placementValues,
   plateLabel,
   readObject,
+  recentre,
   removePlate,
   renamePlate,
+  restingMatrix,
   sizeOf,
   Vector,
 } from './editor-model';
+import { SliceResult } from './slice-result/slice-result';
+import { SliceSettings } from './slice-settings/slice-settings';
 import { HasUnsavedEdits } from './unsaved-edits.guard';
+
+/** How often a waiting or running slice is asked for, in ms. */
+export const SLICE_POLL_INTERVAL = 2000;
 
 /** A plate button: "1. Lid", greyed out when empty, marked when something sticks out. */
 interface PlateOption {
@@ -64,12 +80,13 @@ interface ObjectRow {
 
 /**
  * The web slicer's editor (#108): one model file, a draft of the Slicer page or a request file,
- * with its plates and objects. Objects are moved, rotated, scaled, laid flat and arranged here;
- * nothing is stored yet (slicing and sending come in #109–#111).
+ * with its plates and objects. Objects are moved, rotated, scaled, laid flat and arranged here,
+ * and the arrangement is sliced as it is (#109); nothing is stored.
  */
+// TODO: #110 filament slots, #111 send to PrintBridge.
 @Component({
   selector: 'app-slicer-editor-page',
-  imports: [RouterLink],
+  imports: [RouterLink, SliceSettings, SliceResult],
   templateUrl: './slicer-editor-page.html',
   styleUrl: './slicer-editor-page.css',
 })
@@ -91,6 +108,12 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   private canvasRequested = false;
   private destroyed = false;
   private readonly edited = signal(false);
+  /** Goes up with every change to the arrangement or the slice settings. */
+  private readonly version = signal(0);
+  private slicedVersion = -1;
+  /** The slice settings have reported their first printer. */
+  private bedChosen = false;
+  private polling: Subscription | null = null;
 
   protected readonly scene = signal<EditorScene | null>(null);
   protected readonly loading = signal(true);
@@ -105,6 +128,30 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   /** Scaling one axis scales the others along. */
   protected readonly uniformScale = signal(true);
   protected readonly axes: readonly Axis[] = ['x', 'y', 'z'];
+  /** The chosen printer's bed; the file's (or none) until the slice settings are loaded. */
+  protected readonly bed = signal<PreviewBed | null>(null);
+  protected readonly slice = signal<EditorSlice | null>(null);
+  protected readonly slicing = signal(false);
+  protected readonly sliceError = signal<string | null>(null);
+
+  /** The file the editor works on, for the slice settings and slicing. */
+  protected readonly source = computed((): EditorSource | null => {
+    const draftId = this.draftId();
+    if (draftId) {
+      return { kind: 'draft', draftId: Number(draftId) };
+    }
+    const requestId = this.requestId();
+    const fileId = this.fileId();
+    if (requestId && fileId) {
+      return { kind: 'requestFile', requestId: Number(requestId), fileId: Number(fileId) };
+    }
+    return null;
+  });
+
+  /** The last slice no longer matches what is on screen. */
+  protected readonly outdated = computed(() => {
+    return this.slice() !== null && this.version() !== this.slicedVersion;
+  });
 
   /** Where the page came from, for the back link. */
   protected readonly backLink = computed((): { link: (string | number)[]; label: string } => {
@@ -117,7 +164,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
 
   /** The objects that stick out of the bed, on any plate. */
   protected readonly outsideIds = computed(() => {
-    const bed = this.scene()?.bed ?? null;
+    const bed = this.bed();
     const outside = new Set<number>();
     for (const object of this.objects()) {
       if (isOutside(this.boundsCache.boundsOf(object), bed)) {
@@ -235,8 +282,14 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       const on = this.layFlatMode();
       canvas?.setLayFlatMode(on);
     });
+    effect(() => {
+      const canvas = this.canvas();
+      const bed = this.bed();
+      canvas?.setBed(bed);
+    });
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      this.stopPolling();
       this.canvas()?.dispose();
     });
   }
@@ -332,34 +385,84 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       .map((object) => {
         return { id: object.id, bounds: this.boundsCache.boundsOf(object) };
       });
-    const moves = arrange(footprints, this.scene()?.bed ?? null);
+    const moves = arrange(footprints, this.bed());
     if (moves.size === 0) {
       return;
     }
-    this.objects.update((objects) => {
-      return objects.map((object) => {
-        const move = moves.get(object.id);
-        if (!move) {
-          return object;
-        }
-        return {
-          ...object,
-          transform: {
-            ...object.transform,
-            x: object.transform.x + move.x,
-            y: object.transform.y + move.y,
-          },
-        };
+    this.moveObjects(moves);
+    this.markEdited();
+  }
+
+  /**
+   * Another printer was chosen (or the one the settings start with): each plate keeps its layout
+   * and moves as a whole to the middle of the new bed. What doesn't fit stays outside, marked.
+   * The starting printer isn't an edit of the user's.
+   */
+  protected onBedChanged(bed: PreviewBed): void {
+    const starting = !this.bedChosen;
+    this.bedChosen = true;
+    const current = this.bed();
+    if (current && current.x === bed.x && current.y === bed.y && current.z === bed.z) {
+      return;
+    }
+    this.bed.set(bed);
+    if (current === null) {
+      // Without a printer the file is centred on 0, 0; there is nothing to keep.
+      return;
+    }
+    const moves = new Map<number, Vector>();
+    for (const plate of this.plates()) {
+      const footprints: Footprint[] = this.objects()
+        .filter((object) => {
+          return object.plate === plate.index;
+        })
+        .map((object) => {
+          return { id: object.id, bounds: this.boundsCache.boundsOf(object) };
+        });
+      for (const [id, move] of recentre(footprints, bed)) {
+        moves.set(id, move);
+      }
+    }
+    this.moveObjects(moves);
+    if (!starting) {
+      this.markEdited();
+    }
+  }
+
+  /** A slice setting changed: the last result no longer matches. */
+  protected onSettingsChanged(): void {
+    this.version.update(increment);
+  }
+
+  /** Slices the arrangement as it is on screen; replaces a slice of the user's that is still waiting. */
+  protected startSlice(settings: EditorSliceSettings): void {
+    const source = this.source();
+    if (!source || this.slicing()) {
+      return;
+    }
+    this.slicing.set(true);
+    this.sliceError.set(null);
+    const version = this.version();
+    this.slicer
+      .slice(source, { ...settings, plates: this.plates(), objects: this.placedObjects() })
+      .subscribe({
+        next: (slice) => {
+          this.slicing.set(false);
+          this.slicedVersion = version;
+          this.showSlice(slice);
+        },
+        error: (err: unknown) => {
+          this.slicing.set(false);
+          this.sliceError.set(errorMessage(err, 'Could not start slicing.'));
+        },
       });
-    });
-    this.edited.set(true);
   }
 
   protected addPlate(): void {
     const plates = addPlate(this.plates());
     this.plates.set(plates);
     this.selectPlate(plates[plates.length - 1].index);
-    this.edited.set(true);
+    this.markEdited();
   }
 
   protected removeCurrentPlate(): void {
@@ -371,12 +474,12 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     this.plates.set(result.plates);
     this.objects.set(result.objects);
     this.selectPlate(Math.max(1, index - 1));
-    this.edited.set(true);
+    this.markEdited();
   }
 
   protected renameCurrentPlate(name: string): void {
     this.plates.set(renamePlate(this.plates(), this.selectedPlate(), name));
-    this.edited.set(true);
+    this.markEdited();
   }
 
   /** Moves the selected object to another plate, at the same place on the bed. */
@@ -394,7 +497,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
         return { ...object, plate };
       });
     });
-    this.edited.set(true);
+    this.markEdited();
     this.selectedPlate.set(plate);
   }
 
@@ -453,7 +556,71 @@ export class SlicerEditorPage implements HasUnsavedEdits {
         return { ...object, transform: change(object.transform) };
       });
     });
+    this.markEdited();
+  }
+
+  private markEdited(): void {
     this.edited.set(true);
+    this.version.update(increment);
+  }
+
+  private moveObjects(moves: Map<number, Vector>): void {
+    if (moves.size === 0) {
+      return;
+    }
+    this.objects.update((objects) => {
+      return objects.map((object) => {
+        const move = moves.get(object.id);
+        if (!move) {
+          return object;
+        }
+        return {
+          ...object,
+          transform: {
+            ...object.transform,
+            x: object.transform.x + move.x,
+            y: object.transform.y + move.y,
+          },
+        };
+      });
+    });
+  }
+
+  /** Every object where it is on screen, as the 3MF transform of its build item. */
+  private placedObjects(): PlacedObject[] {
+    return this.objects().map((object) => {
+      return {
+        buildItem: object.buildItem,
+        plate: object.plate,
+        placement: placementValues(restingMatrix(this.shapes[object.id], object.transform)),
+      };
+    });
+  }
+
+  /** Shows a slice and keeps asking for it while it waits or runs. */
+  private showSlice(slice: EditorSlice): void {
+    this.slice.set(slice);
+    this.stopPolling();
+    if (slice.status !== 'QUEUED' && slice.status !== 'RUNNING') {
+      return;
+    }
+    this.polling = timer(SLICE_POLL_INTERVAL).subscribe(() => {
+      this.slicer.getSlice(slice.id).subscribe({
+        next: (latest) => {
+          if (this.slice()?.id === latest.id) {
+            this.showSlice(latest);
+          }
+        },
+        error: (err: unknown) => {
+          this.sliceError.set(errorMessage(err, 'Lost track of the slice.'));
+        },
+      });
+    });
+  }
+
+  private stopPolling(): void {
+    this.polling?.unsubscribe();
+    this.polling = null;
   }
 
   private load(
@@ -519,6 +686,8 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       }),
     );
     this.plates.set(scene.plates);
+    this.bed.set(scene.bed);
+    this.bedChosen = false;
     this.selectedPlate.set(firstPlateWithObjects(scene));
     this.selectedId.set(null);
     this.edited.set(false);
@@ -579,6 +748,10 @@ export function parseNumber(value: string): number | null {
     return null;
   }
   return number;
+}
+
+function increment(value: number): number {
+  return value + 1;
 }
 
 function toggle(value: boolean): boolean {

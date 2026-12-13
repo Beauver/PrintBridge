@@ -1,0 +1,459 @@
+package com.beauver.printbridge.webslicer;
+
+import com.beauver.printbridge.auth.Caller;
+import com.beauver.printbridge.common.error.InvalidInputException;
+import com.beauver.printbridge.common.error.ResourceNotFoundException;
+import com.beauver.printbridge.common.error.UnprocessableContentException;
+import com.beauver.printbridge.modelfile.analysis.ModelSource;
+import com.beauver.printbridge.modelfile.exception.ModelAnalysisException;
+import com.beauver.printbridge.modelfile.exception.ModelTooDetailedException;
+import com.beauver.printbridge.modelfile.geometry.Transform;
+import com.beauver.printbridge.modelfile.mesh.PreviewBed;
+import com.beauver.printbridge.modelfile.project.InvalidLayoutException;
+import com.beauver.printbridge.modelfile.project.LayoutObject;
+import com.beauver.printbridge.modelfile.project.LayoutPlate;
+import com.beauver.printbridge.modelfile.project.ProjectFileWriter;
+import com.beauver.printbridge.modelfile.project.ProjectLayout;
+import com.beauver.printbridge.modelfile.threemf.ProjectSettings;
+import com.beauver.printbridge.modelinfo.ModelInfoStatus;
+import com.beauver.printbridge.modelinfo.WeightKind;
+import com.beauver.printbridge.modelinfo.dto.FilamentDto;
+import com.beauver.printbridge.modelinfo.dto.ModelInfoDto;
+import com.beauver.printbridge.modelinfo.dto.PlateDto;
+import com.beauver.printbridge.preview.PreviewService;
+import com.beauver.printbridge.pricing.PricedItem;
+import com.beauver.printbridge.pricing.PricingService;
+import com.beauver.printbridge.printrequest.dto.EstimatedPriceDto;
+import com.beauver.printbridge.settings.SettingsService;
+import com.beauver.printbridge.settings.SlicingSettings;
+import com.beauver.printbridge.settings.printer.PrinterSettings;
+import com.beauver.printbridge.slicing.CustomResliceService;
+import com.beauver.printbridge.slicing.PrioritySliceQueue;
+import com.beauver.printbridge.slicing.SlicePlan;
+import com.beauver.printbridge.slicing.SlicerService;
+import com.beauver.printbridge.slicing.SlicingService;
+import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.dto.ResliceChoiceDto;
+import com.beauver.printbridge.slicing.dto.SlicerProfilesDto;
+import com.beauver.printbridge.slicing.result.SliceResult;
+import com.beauver.printbridge.slicing.result.SliceStatus;
+import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
+import com.beauver.printbridge.webslicer.dto.EditorPrinterDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceChoiceDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceOptionsDto;
+import com.beauver.printbridge.webslicer.dto.EditorSlicePlateDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceRequestDto;
+import com.beauver.printbridge.webslicer.dto.PlacedObjectDto;
+import com.beauver.printbridge.webslicer.dto.SliceOverridesDto;
+import io.quarkus.logging.Log;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.IntStream;
+
+/**
+ * Slicing the editor's arrangement (#109): what the slice settings offer, checking a choice like
+ * "Re-slice with…" (#21) does, writing the arrangement as an OrcaSlicer project and having it
+ * sliced before the queued files. The result is kept for {@link #RESULT_LIFETIME}; it isn't the
+ * file's slicing result.
+ */
+@ApplicationScoped
+public class EditorSliceService {
+
+    static final Duration RESULT_LIFETIME = Duration.ofHours(1);
+    static final String SLICE_NOT_FOUND = "Slice not found";
+    /** Transforms are in mm: anything this far off the bed is a mistake. */
+    private static final double MAX_COORDINATE = 100_000;
+    private static final double MIN_DETERMINANT = 1e-9;
+
+    @Inject
+    WebSlicerService webSlicer;
+
+    @Inject
+    SettingsService settings;
+
+    @Inject
+    SlicingService slicing;
+
+    @Inject
+    SlicerService slicer;
+
+    @Inject
+    ProjectFileWriter writer;
+
+    @Inject
+    PrioritySliceQueue queue;
+
+    @Inject
+    EditorSliceStore store;
+
+    @Inject
+    PricingService pricing;
+
+    /** The same limit as the editor scene: a model the editor couldn't open isn't sliced either. */
+    @ConfigProperty(name = "printbridge.preview.max-triangles", defaultValue = "2000000")
+    long maxTriangles;
+
+    /** The printers, whether the model is a project, and where the slice settings start. */
+    public EditorSliceOptionsDto getOptions(EditorSource source) {
+        SlicingSettings slicingSettings = settings.getSlicing();
+        List<PrinterSettings> printers = readyPrinters(slicingSettings);
+        Optional<ProjectSettings> project = projectOf(source);
+        SliceResult lastResult = null;
+        if (source.requestFile()) {
+            lastResult = slicing.find(source.fileId()).orElse(null);
+        }
+        ResliceChoiceDto start = CustomResliceService.start(printers, slicingSettings.defaultPrinter(), project,
+                lastResult);
+        EditorSliceChoiceDto startChoice = new EditorSliceChoiceDto(start.printerId(), start.nozzle(),
+                project.isPresent() && start.process() == null, start.process(),
+                project.isPresent() && start.filament() == null, start.filament());
+        String projectPrinter = null;
+        BigDecimal projectNozzle = null;
+        SliceOverridesDto projectOverrides = null;
+        if (project.isPresent()) {
+            projectPrinter = project.get().printerModel();
+            projectNozzle = project.get().nozzle();
+            projectOverrides = SliceOverrides.fromSettings(project.get().keptSettings());
+        }
+        return new EditorSliceOptionsDto(printers.stream().map(EditorSliceService::toDto).toList(),
+                project.isPresent(), projectPrinter, projectNozzle, startChoice, projectOverrides);
+    }
+
+    /**
+     * The process and filament profiles for one of the owned printers and its nozzle, like the
+     * admin's {@code /slicer/profiles} but for everyone who may use the web slicer.
+     */
+    public SlicerProfilesDto getProfiles(long printerId, BigDecimal nozzle, Caller caller) {
+        webSlicer.checkAvailable(caller);
+        PrinterSettings printer = readyPrinter(settings.getSlicing(), printerId);
+        if (nozzle == null || !printer.owns(nozzle)) {
+            throw new InvalidInputException("You don't own a " + mm(nozzle) + " nozzle for " + printer.model());
+        }
+        return slicer.profiles(printer.model(), nozzle);
+    }
+
+    /**
+     * Infill, walls and supports of a process profile, to start the overrides from.
+     *
+     * @throws com.beauver.printbridge.slicing.client.SlicerException (503) when the slicer can't
+     *                                                                 be asked
+     */
+    public SliceOverridesDto getProcessOverrides(String process, Caller caller) {
+        webSlicer.checkAvailable(caller);
+        if (process == null || process.isBlank()) {
+            throw new InvalidInputException("Choose a process profile");
+        }
+        return SliceOverrides.fromSettings(slicer.processSettings(process.trim()));
+    }
+
+    /**
+     * Checks the choice and the arrangement, writes the project and queues it before the files.
+     * {@code source} was resolved for the caller, which checked that the web slicer is available.
+     * Replaces the caller's slice that is still waiting. 400 for an invalid choice or arrangement,
+     * 422 for a model the editor can't open, 503 when the slicer can't be asked for its profiles.
+     */
+    public EditorSliceDto slice(EditorSource source, EditorSliceRequestDto request, Caller caller) {
+        SlicingSettings slicingSettings = settings.getSlicing();
+        PrinterSettings printer = readyPrinter(slicingSettings, request.printerId());
+        BigDecimal nozzle = request.nozzle();
+        if (!printer.owns(nozzle)) {
+            throw new InvalidInputException("You don't own a " + mm(nozzle) + " nozzle for " + printer.model());
+        }
+        if (!SliceOverrides.isComplete(request.overrides())) {
+            throw new InvalidInputException("Fill in the infill, wall loops and supports");
+        }
+        Optional<ProjectSettings> project = projectOf(source);
+        String process = checkProcess(request, project, printer, nozzle);
+        String filament = checkFilament(request, project);
+        checkProfiles(printer, nozzle, process, filament);
+        Arrangement arrangement = arrange(request, PreviewService.bed(printer));
+        Map<String, String> overrides = SliceOverrides.toSettings(request.overrides());
+        ProjectLayout layout = arrangement.layout();
+        if (request.projectSettings()) {
+            layout = new ProjectLayout(layout.bed(), layout.plates(), overrides);
+        }
+        Path file = writeProject(source, layout);
+        int filamentSlots = project.map(ProjectSettings::filamentSlots).orElse(1);
+        Map<String, String> processOverrides = Map.of();
+        if (process != null) {
+            processOverrides = overrides;
+        }
+        SlicePlan plan = new SlicePlan("3mf", IntStream.rangeClosed(1, layout.plates().size()).boxed().toList(),
+                printer.model(), nozzle, request.projectSettings(), process, filament, filamentSlots,
+                processOverrides, false, null, null);
+        EditorSlice slice = new EditorSlice(caller.id(), file, plan, slicingSettings.timeout(), arrangement.plates());
+        store.add(slice);
+        queue.add(slice);
+        return toDto(slice);
+    }
+
+    /** A slice of the caller; 404 for someone else's or one that is gone. */
+    public EditorSliceDto getSlice(String id, Caller caller) {
+        webSlicer.checkAvailable(caller);
+        return store.findOwn(id, caller.id())
+                .map(this::toDto)
+                .orElseThrow(() -> new ResourceNotFoundException(SLICE_NOT_FOUND));
+    }
+
+    /** Forgets results older than {@link #RESULT_LIFETIME}; returns how many. */
+    public int deleteOldSlices(Instant now) {
+        return store.removeFinishedBefore(now.minus(RESULT_LIFETIME));
+    }
+
+    private static List<PrinterSettings> readyPrinters(SlicingSettings slicingSettings) {
+        return slicingSettings.printers().stream().filter(PrinterSettings::readyForSlicing).toList();
+    }
+
+    private static PrinterSettings readyPrinter(SlicingSettings slicingSettings, long printerId) {
+        return readyPrinters(slicingSettings).stream()
+                .filter(candidate -> candidate.id() == printerId)
+                .findFirst()
+                .orElseThrow(() -> new InvalidInputException("Choose one of your printers"));
+    }
+
+    /** The project's saved settings: only Bambu Studio / OrcaSlicer projects, as the slicing rules read them. */
+    private Optional<ProjectSettings> projectOf(EditorSource source) {
+        if (!writer.isProject(source.path(), source.type())) {
+            return Optional.empty();
+        }
+        return ProjectSettings.read(source.path());
+    }
+
+    /** The chosen process; {@code null} for the project's own. */
+    private static String checkProcess(EditorSliceRequestDto request, Optional<ProjectSettings> project,
+                                       PrinterSettings printer, BigDecimal nozzle) {
+        if (request.projectSettings()) {
+            if (!CustomResliceService.ownSettingsPossible(project, printer.model(), nozzle)) {
+                throw new InvalidInputException("The project's own settings only work on the printer and nozzle "
+                        + "it was made for; choose a process profile");
+            }
+            return null;
+        }
+        String process = blankToNull(request.process());
+        if (process == null) {
+            throw new InvalidInputException("Choose a process profile");
+        }
+        return process;
+    }
+
+    /** The chosen filament; {@code null} for the project's own. */
+    private static String checkFilament(EditorSliceRequestDto request, Optional<ProjectSettings> project) {
+        if (request.projectFilaments()) {
+            if (project.isEmpty()) {
+                throw new InvalidInputException("Only projects have filaments of their own; choose a filament "
+                        + "profile");
+            }
+            return null;
+        }
+        String filament = blankToNull(request.filament());
+        if (filament == null) {
+            throw new InvalidInputException("Choose a filament profile");
+        }
+        return filament;
+    }
+
+    private void checkProfiles(PrinterSettings printer, BigDecimal nozzle, String process, String filament) {
+        if (process == null && filament == null) {
+            return;
+        }
+        SlicerProfilesDto profiles = slicer.profiles(printer.model(), nozzle);
+        if (process != null && !profiles.processes().contains(process)) {
+            throw new InvalidInputException("The process profile " + process + " doesn't exist for "
+                    + printer.model() + " with a " + mm(nozzle) + " nozzle");
+        }
+        if (filament != null && !profiles.filaments().contains(filament)) {
+            throw new InvalidInputException("The filament profile " + filament + " doesn't exist for "
+                    + printer.model() + " with a " + mm(nozzle) + " nozzle");
+        }
+    }
+
+    /** The plates with objects, in order, as a layout on {@code bed}; empty plates aren't sliced. */
+    static Arrangement arrange(EditorSliceRequestDto request, PreviewBed bed) {
+        Map<Integer, EditorPlateDto> platesByIndex = new LinkedHashMap<>();
+        request.plates().stream()
+                .sorted(Comparator.comparingInt(EditorPlateDto::index))
+                .forEach(plate -> {
+                    if (platesByIndex.putIfAbsent(plate.index(), plate) != null) {
+                        throw new InvalidInputException("Plate " + plate.index() + " is listed twice");
+                    }
+                });
+        Map<Integer, List<LayoutObject>> objectsByPlate = new LinkedHashMap<>();
+        for (PlacedObjectDto object : request.objects()) {
+            if (!platesByIndex.containsKey(object.plate())) {
+                throw new InvalidInputException("Object " + object.buildItem()
+                        + " is on a plate that doesn't exist");
+            }
+            objectsByPlate.computeIfAbsent(object.plate(), plate -> new ArrayList<>())
+                    .add(new LayoutObject(object.buildItem(), placementOf(object)));
+        }
+        List<LayoutPlate> layoutPlates = new ArrayList<>();
+        List<EditorPlateDto> slicedPlates = new ArrayList<>();
+        for (EditorPlateDto plate : platesByIndex.values()) {
+            List<LayoutObject> objects = objectsByPlate.get(plate.index());
+            if (objects != null) {
+                layoutPlates.add(new LayoutPlate(plate.name(), objects));
+                slicedPlates.add(plate);
+            }
+        }
+        return new Arrangement(new ProjectLayout(bed, layoutPlates, Map.of()), slicedPlates);
+    }
+
+    private static Transform placementOf(PlacedObjectDto object) {
+        double[] values = object.placement().stream().mapToDouble(Double::doubleValue).toArray();
+        String invalid = "Object " + object.buildItem() + " has an invalid place";
+        Transform placement = Transform.of(values).orElseThrow(() -> new InvalidInputException(invalid));
+        for (double value : values) {
+            if (Math.abs(value) > MAX_COORDINATE) {
+                throw new InvalidInputException(invalid);
+            }
+        }
+        // Mirrored or flattened objects can't be printed (and the editor can't make them).
+        if (placement.determinant() < MIN_DETERMINANT) {
+            throw new InvalidInputException(invalid);
+        }
+        return placement;
+    }
+
+    private Path writeProject(EditorSource source, ProjectLayout layout) {
+        Path file;
+        try {
+            file = Files.createTempFile("printbridge-editor-slice-", ".3mf");
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not create a temporary file", e);
+        }
+        try {
+            writer.write(source.path(), source.type(), layout, file, maxTriangles);
+            return file;
+        } catch (InvalidLayoutException e) {
+            deleteQuietly(file);
+            throw new InvalidInputException(e.getMessage());
+        } catch (ModelTooDetailedException e) {
+            deleteQuietly(file);
+            throw new UnprocessableContentException(WebSlicerService.TOO_DETAILED);
+        } catch (ModelAnalysisException | RuntimeException e) {
+            deleteQuietly(file);
+            Log.infof(e, "No project written for %s", source.path().getFileName());
+            throw new UnprocessableContentException(WebSlicerService.CANNOT_OPEN);
+        }
+    }
+
+    private EditorSliceDto toDto(EditorSlice slice) {
+        SliceStatus status = slice.status();
+        SlicePlan plan = slice.plan();
+        if (status != SliceStatus.DONE) {
+            return new EditorSliceDto(slice.id(), status, slice.error(), plan.printer(), plan.nozzle(), List.of(),
+                    null, null, null, null);
+        }
+        List<EditorSlicePlateDto> plates = platesOf(slice);
+        Double grams = null;
+        Long printSeconds = null;
+        for (EditorSlicePlateDto plate : plates) {
+            if (plate.grams() != null) {
+                grams = sum(grams, plate.grams());
+            }
+            if (plate.printSeconds() != null) {
+                printSeconds = sum(printSeconds, plate.printSeconds());
+            }
+        }
+        EstimatedPriceDto price = pricing.estimate(List.of(new PricedItem(1, false, infoOf(plates, grams,
+                        printSeconds), List.of())))
+                .map(estimate -> new EstimatedPriceDto(estimate.amount(), estimate.partial()))
+                .orElse(null);
+        return new EditorSliceDto(slice.id(), status, null, plan.printer(), plan.nozzle(), plates, grams,
+                printSeconds, price, settings.getCurrency());
+    }
+
+    /** The slicer's plates with the editor's index and name. */
+    private static List<EditorSlicePlateDto> platesOf(EditorSlice slice) {
+        List<EditorSlicePlateDto> plates = new ArrayList<>();
+        for (SliceResponse.Plate plate : slice.response().plates()) {
+            int position = plate.index() - 1;
+            if (position < 0 || position >= slice.plates().size()) {
+                continue;
+            }
+            EditorPlateDto editorPlate = slice.plates().get(position);
+            List<FilamentDto> filaments = List.of();
+            if (plate.filaments() != null) {
+                filaments = plate.filaments().stream()
+                        .map(filament -> new FilamentDto(filament.type(), filament.color(), filament.grams()))
+                        .toList();
+            }
+            plates.add(new EditorSlicePlateDto(editorPlate.index(), editorPlate.name(), plate.grams(),
+                    plate.seconds(), filaments, plate.error()));
+        }
+        return plates;
+    }
+
+    /** The result as model info, so the price is worked out like a request file's. */
+    private static ModelInfoDto infoOf(List<EditorSlicePlateDto> plates, Double grams, Long printSeconds) {
+        List<PlateDto> plateInfo = plates.stream()
+                .filter(plate -> plate.grams() != null)
+                .map(plate -> new PlateDto(plate.index(), plate.name(), null, null, null, plate.grams(), false,
+                        plate.printSeconds(), null, plate.filaments(), null))
+                .toList();
+        return new ModelInfoDto(ModelInfoStatus.ANALYZED, ModelSource.BAMBU, null, grams, WeightKind.EXACT,
+                printSeconds, null, null, plateInfo, null);
+    }
+
+    private static EditorPrinterDto toDto(PrinterSettings printer) {
+        return new EditorPrinterDto(printer.id(), printer.model(), printer.ownedNozzles(), printer.defaultNozzle(),
+                printer.process(), printer.filament(), PreviewService.bed(printer));
+    }
+
+    private static double sum(Double total, double value) {
+        if (total == null) {
+            return value;
+        }
+        return total + value;
+    }
+
+    private static long sum(Long total, long value) {
+        if (total == null) {
+            return value;
+        }
+        return total + value;
+    }
+
+    private static String mm(BigDecimal nozzle) {
+        if (nozzle == null) {
+            return "?";
+        }
+        return nozzle.stripTrailingZeros().toPlainString() + " mm";
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    private static void deleteQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            Log.warnf(e, "Could not delete %s", file);
+        }
+    }
+
+    /**
+     * The layout to write, and the editor's plates it slices in the layout's order.
+     */
+    record Arrangement(ProjectLayout layout, List<EditorPlateDto> plates) {
+    }
+}

@@ -35,7 +35,8 @@ def profiles_fixture(root):
         "name": "Broken", "instantiation": "true", "printer_model": "Broken"})
     with open(os.path.join(vendor, "machine", "garbage.json"), "w", encoding="utf-8") as file:
         file.write("{not json")
-    write_json(os.path.join(vendor, "process", "base.json"), {"name": "base", "layer_height": "0.2"})
+    write_json(os.path.join(vendor, "process", "base.json"), {
+        "name": "base", "layer_height": "0.2", "sparse_infill_density": "15%", "wall_loops": ["2"]})
     write_json(os.path.join(vendor, "process", "0.20mm Standard.json"), {
         "name": "0.20mm Standard", "inherits": "base", "instantiation": "true",
         "compatible_printers": ["Acme One 0.4 nozzle"]})
@@ -278,6 +279,10 @@ class HttpTest(unittest.TestCase):
         status, profiles = self.call("/profiles?printer=Acme%20One&nozzle=0.4")
         self.assertEqual((200, ["0.20mm Standard"]), (status, profiles["processes"]))
         self.assertEqual(400, self.call("/profiles?printer=Nope&nozzle=0.4")[0])
+        status, settings = self.call("/process-settings?name=0.20mm%20Standard")
+        self.assertEqual(200, status)
+        self.assertEqual({"enable_support": None, "sparse_infill_density": "15%", "wall_loops": "2"}, settings)
+        self.assertEqual(400, self.call("/process-settings?name=Nope")[0])
         self.assertEqual(404, self.call("/nope")[0])
 
     def test_slice_endpoint(self):

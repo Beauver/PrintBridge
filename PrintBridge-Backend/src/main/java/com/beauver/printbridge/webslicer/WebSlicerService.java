@@ -109,7 +109,8 @@ public class WebSlicerService {
         String filename = PrintRequestService.sanitizeFilename(upload.filename());
         String storagePath = storage.store(upload.path(), directoryOf(caller.id()), type.extension());
         try {
-            SlicerDraft draft = transactions.call(() -> insertDraft(caller, filename, storagePath, type, upload.size()));
+            SlicerDraft draft = transactions.call(() -> insertDraft(caller, filename, storagePath, type,
+                    upload.size()));
             return mapper.toDto(draft);
         } catch (RuntimeException e) {
             storage.deleteFile(storagePath);
@@ -130,6 +131,22 @@ public class WebSlicerService {
     /** The encoded scene of a draft of the caller, on the default printer's bed. */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public byte[] getDraftScene(long id, Caller caller) {
+        EditorSource source = getDraftSource(id, caller);
+        return encode(source.path(), source.type(), previews.defaultBed());
+    }
+
+    /**
+     * The encoded scene of a request file, for everyone who may download it, on the bed its
+     * preview uses.
+     */
+    public byte[] getFileScene(long requestId, long fileId, Caller caller) {
+        EditorSource source = getFileSource(requestId, fileId, caller);
+        return encode(source.path(), source.type(), previews.fileBed(fileId));
+    }
+
+    /** A draft of the caller to edit (#109); 403 while the web slicer isn't available to them. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public EditorSource getDraftSource(long id, Caller caller) {
         checkAvailable(caller);
         SlicerDraft draft = transactions.call(() -> drafts.findOwn(id, caller.id())
                 .orElseThrow(() -> new ResourceNotFoundException(DRAFT_NOT_FOUND)));
@@ -138,17 +155,14 @@ public class WebSlicerService {
             Log.warnf("Draft file %s is missing on disk", draft.storagePath);
             throw new ResourceNotFoundException(DRAFT_NOT_FOUND);
         }
-        return encode(path, draft.fileType, previews.defaultBed());
+        return new EditorSource(path, draft.fileType, false, 0);
     }
 
-    /**
-     * The encoded scene of a request file, for everyone who may download it, on the bed its
-     * preview uses.
-     */
-    public byte[] getFileScene(long requestId, long fileId, Caller caller) {
+    /** A request file to edit (#109), for everyone who may download it; 403 as above. */
+    public EditorSource getFileSource(long requestId, long fileId, Caller caller) {
         checkAvailable(caller);
         StoredFile file = requests.file(requestId, fileId, caller);
-        return encode(file.path(), PreviewService.typeOf(file), previews.fileBed(fileId));
+        return new EditorSource(file.path(), PreviewService.typeOf(file), true, fileId);
     }
 
     /** Removes the drafts older than {@link #DRAFT_LIFETIME}; their files leave the disk after the commit. */
@@ -173,7 +187,8 @@ public class WebSlicerService {
         return settings.getSlicing().webSlicerAvailable(caller.admin());
     }
 
-    private void checkAvailable(Caller caller) {
+    /** 403 while the web slicer isn't available to the caller. */
+    public void checkAvailable(Caller caller) {
         if (!isAvailable(caller)) {
             throw new ForbiddenException(NOT_AVAILABLE);
         }
