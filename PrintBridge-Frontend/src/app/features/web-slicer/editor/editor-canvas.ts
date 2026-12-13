@@ -41,7 +41,6 @@ interface ObjectNode {
   id: number;
   holder: Group;
   meshes: Mesh[];
-  colors: string[];
 }
 
 /**
@@ -111,15 +110,13 @@ export class EditorCanvas implements EditorCanvasHandle {
       const shape = shapes[id];
       const holder = new Group();
       const meshes: Mesh[] = [];
-      const colors: string[] = [];
       for (const part of object.parts) {
         const geometry = new BufferGeometry();
         geometry.setAttribute('position', new BufferAttribute(part.positions, 3));
         geometry.setIndex(new BufferAttribute(part.indices, 1));
-        const color = part.color ?? NEUTRAL_COLOR;
         // Flat shading: STL corners are shared between faces, smooth normals would blur the edges.
         const material = new MeshStandardMaterial({
-          color,
+          color: NEUTRAL_COLOR,
           flatShading: true,
           roughness: 0.7,
           metalness: 0.05,
@@ -130,12 +127,11 @@ export class EditorCanvas implements EditorCanvasHandle {
         mesh.userData['objectId'] = id;
         holder.add(mesh);
         meshes.push(mesh);
-        colors.push(color);
       }
       holder.userData['objectId'] = id;
       holder.visible = false;
       this.content.add(holder);
-      return { id, holder, meshes, colors };
+      return { id, holder, meshes };
     });
     this.render();
   }
@@ -211,7 +207,7 @@ export class EditorCanvas implements EditorCanvasHandle {
       if (entry.outside) {
         material.color.set(OUTSIDE_COLOR);
       } else {
-        material.color.set(node.colors[index]);
+        material.color.set(entry.colors[index] ?? NEUTRAL_COLOR);
       }
       if (selected) {
         material.emissive.set(SELECTED_GLOW);

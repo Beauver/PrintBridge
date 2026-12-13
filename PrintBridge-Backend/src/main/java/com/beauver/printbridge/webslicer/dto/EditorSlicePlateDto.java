@@ -1,6 +1,5 @@
 package com.beauver.printbridge.webslicer.dto;
 
-import com.beauver.printbridge.modelinfo.dto.FilamentDto;
 
 import java.util.List;
 
@@ -14,6 +13,6 @@ public record EditorSlicePlateDto(
         String name,
         Double grams,
         Long printSeconds,
-        List<FilamentDto> filaments,
+        List<EditorSliceFilamentDto> filaments,
         String error) {
 }

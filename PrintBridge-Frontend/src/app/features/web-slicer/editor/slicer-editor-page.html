@@ -28,22 +28,87 @@
           data-cy="editor-plates"
         >
           @for (plate of plateOptions(); track plate.index) {
-            <button
-              type="button"
-              class="btn btn-sm"
-              [class.btn-primary]="plate.index === selectedPlate()"
-              [class.btn-outline-secondary]="plate.index !== selectedPlate()"
-              [class.text-body-tertiary]="plate.empty && plate.index !== selectedPlate()"
-              (click)="selectPlate(plate.index)"
-              [attr.data-cy]="'editor-plate-' + plate.index"
-            >
-              {{ plate.label }}
-              @if (plate.outside) {
-                <span class="badge text-bg-warning ms-1" title="Something sticks out of the bed"
-                  >!</span
+            @if (plate.index === selectedPlate()) {
+              <!-- The plate on screen can be renamed and, when empty, removed. -->
+              <div class="btn-group btn-group-sm" role="group" [attr.aria-label]="plate.label">
+                @if (renamingPlate()) {
+                  <input
+                    #plateName
+                    class="form-control form-control-sm plate-name"
+                    maxlength="100"
+                    placeholder="Plate name"
+                    aria-label="Plate name"
+                    [value]="currentPlate()?.name ?? ''"
+                    (keydown.enter)="finishRenamingPlate(plateName.value)"
+                    (keydown.escape)="cancelRenamingPlate()"
+                    (blur)="finishRenamingPlate(plateName.value)"
+                    data-cy="editor-plate-name"
+                  />
+                } @else {
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    (click)="selectPlate(plate.index)"
+                    [attr.data-cy]="'editor-plate-' + plate.index"
+                  >
+                    {{ plate.label }}
+                    @if (plate.outside) {
+                      <span
+                        class="badge text-bg-warning ms-1"
+                        title="Something sticks out of the bed"
+                        >!</span
+                      >
+                    }
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="btn btn-outline-primary"
+                  title="Rename plate"
+                  aria-label="Rename plate"
+                  (click)="startRenamingPlate()"
+                  data-cy="editor-rename-plate"
                 >
-              }
-            </button>
+                  <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-danger"
+                  [disabled]="!canRemoveCurrentPlate()"
+                  [title]="removePlateTitle()"
+                  aria-label="Remove plate"
+                  (click)="removeCurrentPlate()"
+                  data-cy="editor-remove-plate"
+                >
+                  <svg class="icon" viewBox="0 -0.5 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0zM14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"
+                    />
+                  </svg>
+                </button>
+              </div>
+            } @else {
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                [class.text-body-tertiary]="plate.empty"
+                (click)="selectPlate(plate.index)"
+                [attr.data-cy]="'editor-plate-' + plate.index"
+              >
+                {{ plate.label }}
+                @if (plate.outside) {
+                  <span class="badge text-bg-warning ms-1" title="Something sticks out of the bed"
+                    >!</span
+                  >
+                }
+              </button>
+            }
           }
           <button
             type="button"
@@ -99,10 +164,192 @@
               <app-slice-settings
                 [source]="source"
                 [busy]="slicing()"
+                [slotCount]="slots().length"
                 (bedChanged)="onBedChanged($event)"
+                (filamentSelectionChanged)="onFilamentSelection($event)"
                 (changed)="onSettingsChanged()"
                 (sliceRequested)="startSlice($event)"
               />
+            </div>
+            <!-- Under the settings on wide screens; below settings and result on narrower ones. -->
+            <div class="col-12 order-last order-xl-0" data-cy="editor-selected-column">
+              @if (selected(); as object) {
+                <div class="card" data-cy="editor-selected">
+                  <div class="card-body">
+                    <h2 class="h6">{{ object.label }}</h2>
+                    @if (outsideIds().has(object.id)) {
+                      <div
+                        class="alert alert-warning py-1 px-2 small"
+                        data-cy="editor-selected-outside"
+                      >
+                        This object sticks out of the bed.
+                      </div>
+                    }
+
+                    <div class="small fw-semibold mb-1">Position (mm)</div>
+                    <div class="row g-1 mb-2">
+                      <div class="col">
+                        <div class="input-group input-group-sm">
+                          <span class="input-group-text axis-label">X</span>
+                          <input
+                            class="form-control"
+                            inputmode="decimal"
+                            aria-label="Position X"
+                            [value]="round(object.transform.x)"
+                            (change)="setPosition('x', $any($event.target).value)"
+                            data-cy="editor-position-x"
+                          />
+                        </div>
+                      </div>
+                      <div class="col">
+                        <div class="input-group input-group-sm">
+                          <span class="input-group-text axis-label">Y</span>
+                          <input
+                            class="form-control"
+                            inputmode="decimal"
+                            aria-label="Position Y"
+                            [value]="round(object.transform.y)"
+                            (change)="setPosition('y', $any($event.target).value)"
+                            data-cy="editor-position-y"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="small fw-semibold mb-1">Rotation (°)</div>
+                    <div class="row g-1 mb-2">
+                      @for (axis of axes; track axis) {
+                        <div class="col">
+                          <div class="input-group input-group-sm">
+                            <span class="input-group-text axis-label">{{
+                              axis.toUpperCase()
+                            }}</span>
+                            <input
+                              class="form-control"
+                              inputmode="decimal"
+                              [attr.aria-label]="'Rotation ' + axis.toUpperCase()"
+                              [value]="round(object.transform.rotation[axis])"
+                              (change)="setRotation(axis, $any($event.target).value)"
+                              [attr.data-cy]="'editor-rotation-' + axis"
+                            />
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                      <span class="small fw-semibold">Scale (%)</span>
+                      <div class="form-check form-switch small mb-0">
+                        <input
+                          id="editor-uniform"
+                          class="form-check-input"
+                          type="checkbox"
+                          role="switch"
+                          [checked]="uniformScale()"
+                          (change)="toggleUniformScale()"
+                          data-cy="editor-uniform"
+                        />
+                        <label class="form-check-label" for="editor-uniform">Uniform</label>
+                      </div>
+                    </div>
+                    <div class="row g-1 mb-2">
+                      @for (axis of axes; track axis) {
+                        <div class="col">
+                          <div class="input-group input-group-sm">
+                            <span class="input-group-text axis-label">{{
+                              axis.toUpperCase()
+                            }}</span>
+                            <input
+                              class="form-control"
+                              inputmode="decimal"
+                              [attr.aria-label]="'Scale ' + axis.toUpperCase()"
+                              [value]="round(object.transform.scale[axis] * 100)"
+                              (change)="setScalePercent(axis, $any($event.target).value)"
+                              [attr.data-cy]="'editor-scale-' + axis"
+                            />
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    @if (selectedSize(); as size) {
+                      <div class="small fw-semibold mb-1">Size (mm)</div>
+                      <div class="row g-1 mb-3">
+                        @for (axis of axes; track axis) {
+                          <div class="col">
+                            <div class="input-group input-group-sm">
+                              <span class="input-group-text axis-label">{{
+                                axis.toUpperCase()
+                              }}</span>
+                              <input
+                                class="form-control"
+                                inputmode="decimal"
+                                [attr.aria-label]="'Size ' + axis.toUpperCase()"
+                                [value]="round(size[axis])"
+                                (change)="setSize(axis, $any($event.target).value)"
+                                [attr.data-cy]="'editor-size-' + axis"
+                              />
+                            </div>
+                          </div>
+                        }
+                      </div>
+                    }
+
+                    <div class="mb-3" data-cy="editor-part-slots">
+                      @for (row of selectedParts(); track row.part) {
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                          <label
+                            class="small fw-semibold part-label"
+                            [for]="'editor-part-' + row.part"
+                            >{{ row.label }}</label
+                          >
+                          <span
+                            class="part-swatch"
+                            [class.unknown]="!row.color"
+                            [style.background-color]="row.color"
+                          ></span>
+                          <select
+                            [id]="'editor-part-' + row.part"
+                            class="form-select form-select-sm"
+                            (change)="setPartSlot(row.part, $any($event.target).value)"
+                            data-cy="editor-part-slot"
+                          >
+                            @for (option of slotOptions(); track option.number) {
+                              <option
+                                [value]="option.number"
+                                [selected]="option.number === row.slot"
+                              >
+                                {{ option.label }}
+                              </option>
+                            }
+                          </select>
+                        </div>
+                      }
+                    </div>
+
+                    @if (otherPlates().length > 0) {
+                      <label class="form-label small fw-semibold" for="editor-move-to-plate"
+                        >Move to plate</label
+                      >
+                      <select
+                        id="editor-move-to-plate"
+                        class="form-select form-select-sm"
+                        (change)="moveToPlate($any($event.target).value)"
+                        data-cy="editor-move-to-plate"
+                      >
+                        <option value="" selected disabled>Choose a plate…</option>
+                        @for (plate of otherPlates(); track plate.index) {
+                          <option [value]="plate.index">{{ plate.label }}</option>
+                        }
+                      </select>
+                    }
+                  </div>
+                </div>
+              } @else {
+                <p class="small text-body-secondary mb-0" data-cy="editor-select-hint">
+                  Select an object to move, rotate or scale it.
+                </p>
+              }
             </div>
             <div class="col-md-7 col-xl-12">
               <app-slice-result
@@ -141,33 +388,6 @@
       <div class="col-lg-4 col-xl-3 editor-column">
         <div class="card mb-3">
           <div class="card-body">
-            <h2 class="h6">Plate</h2>
-            <label class="form-label small" for="editor-plate-name">Name</label>
-            <input
-              id="editor-plate-name"
-              class="form-control form-control-sm mb-2"
-              maxlength="100"
-              [value]="currentPlate()?.name ?? ''"
-              (change)="renameCurrentPlate($any($event.target).value)"
-              data-cy="editor-plate-name"
-            />
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-danger"
-              [disabled]="!canRemoveCurrentPlate()"
-              (click)="removeCurrentPlate()"
-              data-cy="editor-remove-plate"
-            >
-              Remove plate
-            </button>
-            @if (!canRemoveCurrentPlate()) {
-              <div class="form-text">Only an empty plate can be removed, and not the last one.</div>
-            }
-          </div>
-        </div>
-
-        <div class="card mb-3">
-          <div class="card-body">
             <h2 class="h6">Objects on this plate</h2>
             @if (plateRows().length === 0) {
               <p class="small text-body-secondary mb-0" data-cy="editor-no-objects">
@@ -196,142 +416,16 @@
           </div>
         </div>
 
-        @if (selected(); as object) {
-          <div class="card mb-3" data-cy="editor-selected">
-            <div class="card-body">
-              <h2 class="h6">{{ object.label }}</h2>
-              @if (outsideIds().has(object.id)) {
-                <div class="alert alert-warning py-1 px-2 small" data-cy="editor-selected-outside">
-                  This object sticks out of the bed.
-                </div>
-              }
-
-              <div class="small fw-semibold mb-1">Position (mm)</div>
-              <div class="row g-1 mb-2">
-                <div class="col">
-                  <div class="input-group input-group-sm">
-                    <span class="input-group-text axis-label">X</span>
-                    <input
-                      class="form-control"
-                      inputmode="decimal"
-                      aria-label="Position X"
-                      [value]="round(object.transform.x)"
-                      (change)="setPosition('x', $any($event.target).value)"
-                      data-cy="editor-position-x"
-                    />
-                  </div>
-                </div>
-                <div class="col">
-                  <div class="input-group input-group-sm">
-                    <span class="input-group-text axis-label">Y</span>
-                    <input
-                      class="form-control"
-                      inputmode="decimal"
-                      aria-label="Position Y"
-                      [value]="round(object.transform.y)"
-                      (change)="setPosition('y', $any($event.target).value)"
-                      data-cy="editor-position-y"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div class="small fw-semibold mb-1">Rotation (°)</div>
-              <div class="row g-1 mb-2">
-                @for (axis of axes; track axis) {
-                  <div class="col">
-                    <div class="input-group input-group-sm">
-                      <span class="input-group-text axis-label">{{ axis.toUpperCase() }}</span>
-                      <input
-                        class="form-control"
-                        inputmode="decimal"
-                        [attr.aria-label]="'Rotation ' + axis.toUpperCase()"
-                        [value]="round(object.transform.rotation[axis])"
-                        (change)="setRotation(axis, $any($event.target).value)"
-                        [attr.data-cy]="'editor-rotation-' + axis"
-                      />
-                    </div>
-                  </div>
-                }
-              </div>
-
-              <div class="d-flex align-items-center justify-content-between mb-1">
-                <span class="small fw-semibold">Scale (%)</span>
-                <div class="form-check form-switch small mb-0">
-                  <input
-                    id="editor-uniform"
-                    class="form-check-input"
-                    type="checkbox"
-                    role="switch"
-                    [checked]="uniformScale()"
-                    (change)="toggleUniformScale()"
-                    data-cy="editor-uniform"
-                  />
-                  <label class="form-check-label" for="editor-uniform">Uniform</label>
-                </div>
-              </div>
-              <div class="row g-1 mb-2">
-                @for (axis of axes; track axis) {
-                  <div class="col">
-                    <div class="input-group input-group-sm">
-                      <span class="input-group-text axis-label">{{ axis.toUpperCase() }}</span>
-                      <input
-                        class="form-control"
-                        inputmode="decimal"
-                        [attr.aria-label]="'Scale ' + axis.toUpperCase()"
-                        [value]="round(object.transform.scale[axis] * 100)"
-                        (change)="setScalePercent(axis, $any($event.target).value)"
-                        [attr.data-cy]="'editor-scale-' + axis"
-                      />
-                    </div>
-                  </div>
-                }
-              </div>
-
-              @if (selectedSize(); as size) {
-                <div class="small fw-semibold mb-1">Size (mm)</div>
-                <div class="row g-1 mb-3">
-                  @for (axis of axes; track axis) {
-                    <div class="col">
-                      <div class="input-group input-group-sm">
-                        <span class="input-group-text axis-label">{{ axis.toUpperCase() }}</span>
-                        <input
-                          class="form-control"
-                          inputmode="decimal"
-                          [attr.aria-label]="'Size ' + axis.toUpperCase()"
-                          [value]="round(size[axis])"
-                          (change)="setSize(axis, $any($event.target).value)"
-                          [attr.data-cy]="'editor-size-' + axis"
-                        />
-                      </div>
-                    </div>
-                  }
-                </div>
-              }
-
-              @if (otherPlates().length > 0) {
-                <label class="form-label small fw-semibold" for="editor-move-to-plate"
-                  >Move to plate</label
-                >
-                <select
-                  id="editor-move-to-plate"
-                  class="form-select form-select-sm"
-                  (change)="moveToPlate($any($event.target).value)"
-                  data-cy="editor-move-to-plate"
-                >
-                  <option value="" selected disabled>Choose a plate…</option>
-                  @for (plate of otherPlates(); track plate.index) {
-                    <option [value]="plate.index">{{ plate.label }}</option>
-                  }
-                </select>
-              }
-            </div>
-          </div>
-        } @else {
-          <p class="small text-body-secondary" data-cy="editor-select-hint">
-            Select an object to move, rotate or scale it.
-          </p>
-        }
+        <div class="mb-3">
+          <app-filament-slots
+            [slots]="slots()"
+            [usedSlots]="usedSlots()"
+            [filamentSelection]="filamentSelection()"
+            (added)="addSlot()"
+            (removed)="removeSlot($event)"
+            (slotChanged)="changeSlot($event)"
+          />
+        </div>
       </div>
     </div>
   }

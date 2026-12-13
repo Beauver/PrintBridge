@@ -1,6 +1,7 @@
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { PreviewBed, PreviewPlate } from '../../../core/models/model-preview.model';
 import { SceneObject } from '../../../core/models/web-slicer.model';
+import { PartSlot } from './editor-slots';
 
 /** Space between objects when arranging, in mm. */
 export const ARRANGE_SPACING = 5;
@@ -37,6 +38,10 @@ export interface ObjectTransform {
 export interface EditorObject {
   id: number;
   buildItem: number;
+  /** Copies of one project object share it, and with it their parts' slots (#110). */
+  objectId: number;
+  /** The filament slot of each of its parts (#110). */
+  parts: PartSlot[];
   label: string;
   plate: number;
   transform: ObjectTransform;

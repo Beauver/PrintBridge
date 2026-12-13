@@ -5,6 +5,7 @@ import com.beauver.printbridge.modelfile.mesh.PreviewBed;
 import com.beauver.printbridge.modelfile.mesh.PreviewPlate;
 import com.beauver.printbridge.modelfile.mesh.SceneObject;
 import com.beauver.printbridge.modelfile.mesh.ScenePart;
+import com.beauver.printbridge.modelfile.mesh.SceneSlot;
 import com.beauver.printbridge.support.MeshFiles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -27,25 +28,27 @@ class SceneEncoderTest {
         double[] placement = {1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 0};
         EditorScene scene = new EditorScene(new PreviewBed(256, 256, 250),
                 List.of(new PreviewPlate(1, "Lid")),
-                List.of(new SceneObject(0, "Body", 1, placement,
-                                List.of(new ScenePart("#FF0000", new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0},
+                List.of(new SceneSlot("PLA", "#FF0000"), SceneSlot.UNKNOWN),
+                List.of(new SceneObject(0, 4, "Body", 1, placement,
+                                List.of(new ScenePart(5, 1, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0},
                                                 new int[]{0, 1, 2}),
-                                        new ScenePart(null, new float[]{5, 5, 5, 6, 5, 5, 5, 6, 5},
+                                        new ScenePart(6, 2, new float[]{5, 5, 5, 6, 5, 5, 5, 6, 5},
                                                 new int[]{2, 1, 0}))),
-                        new SceneObject(3, null, 1, placement,
-                                List.of(new ScenePart(null, new float[]{7, 0, 0, 8, 0, 0, 7, 1, 0},
+                        new SceneObject(3, 9, null, 1, placement,
+                                List.of(new ScenePart(9, 1, new float[]{7, 0, 0, 8, 0, 0, 7, 1, 0},
                                         new int[]{0, 2, 1})))));
 
         MeshFiles.Decoded decoded = MeshFiles.decodeScene(encoder.encode(scene), true);
 
         assertEquals("{\"bed\":{\"x\":256,\"y\":256,\"z\":250},\"plates\":[{\"index\":1,\"name\":\"Lid\"}],"
-                        + "\"objects\":[{\"buildItem\":0,\"name\":\"Body\",\"plate\":1,"
+                        + "\"slots\":[{\"type\":\"PLA\",\"color\":\"#FF0000\"},{\"type\":null,\"color\":null}],"
+                        + "\"objects\":[{\"buildItem\":0,\"objectId\":4,\"name\":\"Body\",\"plate\":1,"
                         + "\"placement\":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,10.0,20.0,0.0],"
-                        + "\"parts\":[{\"color\":\"#FF0000\",\"vertices\":3,\"triangles\":1},"
-                        + "{\"color\":null,\"vertices\":3,\"triangles\":1}]},"
-                        + "{\"buildItem\":3,\"name\":null,\"plate\":1,"
+                        + "\"parts\":[{\"part\":5,\"slot\":1,\"vertices\":3,\"triangles\":1},"
+                        + "{\"part\":6,\"slot\":2,\"vertices\":3,\"triangles\":1}]},"
+                        + "{\"buildItem\":3,\"objectId\":9,\"name\":null,\"plate\":1,"
                         + "\"placement\":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,10.0,20.0,0.0],"
-                        + "\"parts\":[{\"color\":null,\"vertices\":3,\"triangles\":1}]}]}",
+                        + "\"parts\":[{\"part\":9,\"slot\":1,\"vertices\":3,\"triangles\":1}]}]}",
                 decoded.header().toString());
         ByteBuffer body = decoded.body();
         assertEquals(1f, body.getFloat(12));

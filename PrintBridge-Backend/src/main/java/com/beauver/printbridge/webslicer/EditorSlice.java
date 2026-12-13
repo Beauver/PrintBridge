@@ -5,6 +5,7 @@ import com.beauver.printbridge.slicing.SlicePlan;
 import com.beauver.printbridge.slicing.client.SliceResponse;
 import com.beauver.printbridge.slicing.result.SliceStatus;
 import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
+import com.beauver.printbridge.webslicer.dto.EditorSlotDto;
 import io.quarkus.logging.Log;
 
 import java.io.IOException;
@@ -27,19 +28,25 @@ public class EditorSlice implements PrioritySlice {
     private final SlicePlan plan;
     private final Duration timeout;
     private final List<EditorPlateDto> plates;
+    private final List<EditorSlotDto> slots;
     private SliceStatus status = SliceStatus.QUEUED;
     private boolean cancelled;
     private SliceResponse response;
     private String error;
     private Instant finishedAt;
 
-    /** @param plates the editor's plates that are sliced, in the order of the project's plates */
-    public EditorSlice(long ownerId, Path file, SlicePlan plan, Duration timeout, List<EditorPlateDto> plates) {
+    /**
+     * @param plates the editor's plates that are sliced, in the order of the project's plates
+     * @param slots  the editor's filament slots, for the price (#110)
+     */
+    public EditorSlice(long ownerId, Path file, SlicePlan plan, Duration timeout, List<EditorPlateDto> plates,
+                       List<EditorSlotDto> slots) {
         this.ownerId = ownerId;
         this.file = file;
         this.plan = plan;
         this.timeout = timeout;
         this.plates = List.copyOf(plates);
+        this.slots = List.copyOf(slots);
     }
 
     public String id() {
@@ -52,6 +59,10 @@ public class EditorSlice implements PrioritySlice {
 
     public List<EditorPlateDto> plates() {
         return plates;
+    }
+
+    public List<EditorSlotDto> slots() {
+        return slots;
     }
 
     public synchronized SliceStatus status() {

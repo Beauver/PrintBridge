@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import {
   CUBE_DRAFT,
   CUBE_SCENE,
+  cubePart,
   EDITOR_SLICE,
   EDITOR_SLICE_OPTIONS,
   REQUEST,
@@ -245,9 +246,11 @@ describe('SlicerEditorPage', () => {
     editor['addPlate']();
     expect(editor['plates']()).toHaveLength(3);
     expect(editor['selectedPlate']()).toBe(3);
-    editor['renameCurrentPlate']('Spare');
+    editor['startRenamingPlate']();
+    editor['finishRenamingPlate']('Spare');
     expect(editor['currentPlate']()).toEqual({ index: 3, name: 'Spare' });
     expect(editor['canRemoveCurrentPlate']()).toBe(true);
+    expect(editor['removePlateTitle']()).toBe('Remove plate');
     editor['removeCurrentPlate']();
     expect(editor['plates']()).toHaveLength(2);
     expect(editor['selectedPlate']()).toBe(2);
@@ -263,10 +266,47 @@ describe('SlicerEditorPage', () => {
     expect(editor['selectedPlate']()).toBe(2);
     expect(editor['plateRows']()).toEqual([{ id: 1, label: 'Object 2', outside: false }]);
     expect(editor['canRemoveCurrentPlate']()).toBe(false);
+    expect(editor['removePlateTitle']()).toBe(
+      'Only an empty plate can be removed, and not the last one',
+    );
     editor['removeCurrentPlate']();
     expect(editor['plates']()).toHaveLength(2);
     editor['moveToPlate']('x');
     expect(editor['selected']()!.plate).toBe(2);
+  });
+
+  it('renames the plate on screen in place', async () => {
+    const fixture = await open();
+    const editor = page(fixture);
+
+    editor['startRenamingPlate']();
+    fixture.detectChanges();
+    const field = fixture.nativeElement.querySelector('[data-cy="editor-plate-name"]');
+    expect(document.activeElement).toBe(field);
+
+    editor['cancelRenamingPlate']();
+    expect(editor['renamingPlate']()).toBe(false);
+    editor['finishRenamingPlate']('Ignored');
+    expect(editor['currentPlate']()!.name).toBe('Lid');
+
+    editor['startRenamingPlate']();
+    editor['finishRenamingPlate'](' Lid ');
+    expect(editor.hasUnsavedEdits()).toBe(false);
+
+    editor['startRenamingPlate']();
+    editor['selectPlate'](2);
+    expect(editor['renamingPlate']()).toBe(false);
+
+    editor['startRenamingPlate']();
+    editor['finishRenamingPlate']('');
+    expect(editor['currentPlate']()).toEqual({ index: 2, name: null });
+    expect(editor.hasUnsavedEdits()).toBe(false);
+
+    editor['selectPlate'](1);
+    editor['startRenamingPlate']();
+    editor['finishRenamingPlate']('');
+    expect(editor['currentPlate']()).toEqual({ index: 1, name: null });
+    expect(editor.hasUnsavedEdits()).toBe(true);
   });
 
   it("says when the browser can't show 3D", async () => {
@@ -363,6 +403,12 @@ describe('SlicerEditorPage', () => {
     expect(request.objects).toHaveLength(2);
     expect(request.objects[0].buildItem).toBe(0);
     expect(request.objects[0].plate).toBe(1);
+    expect(request.objects[0].parts).toEqual([{ part: 1, slot: 1 }]);
+    expect(request.objects[1].parts).toEqual([{ part: 1, slot: 2 }]);
+    expect(request.slots).toEqual([
+      { type: 'PLA', color: '#FF0000', spoolmanFilamentId: null },
+      { type: null, color: null, spoolmanFilamentId: null },
+    ]);
     request.objects[0].placement.forEach((value: number, index: number) => {
       expect(value).toBeCloseTo(CUBE_SCENE.objects[0].placement[index]);
     });
@@ -448,5 +494,121 @@ describe('SlicerEditorPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("colours the objects by their parts' slots", async () => {
+    const fixture = await open();
+    const editor = page(fixture);
+
+    expect(editor['slots']()).toHaveLength(2);
+    const entries = canvas.show.mock.lastCall?.[1];
+    expect(entries[0].colors).toEqual(['#FF0000']);
+    expect(entries[1].colors).toEqual([null]);
+
+    editor['changeSlot']({
+      slot: 2,
+      value: { type: 'PETG', color: '#00FF00', spoolmanFilamentId: 4, name: 'Acme' },
+    });
+    fixture.detectChanges();
+
+    expect(canvas.show.mock.lastCall?.[1][1].colors).toEqual(['#00FF00']);
+    expect(editor['slots']()[0].color).toBe('#FF0000');
+    expect(editor.hasUnsavedEdits()).toBe(true);
+  });
+
+  it('adds slots and removes unused ones, renumbering the parts', async () => {
+    const editor = page(await open());
+    expect(editor['usedSlots']()).toEqual([1, 2]);
+
+    editor['removeSlot'](1);
+    expect(editor['slots']()).toHaveLength(2);
+
+    editor['addSlot']();
+    editor['selectObject'](1);
+    editor['setPartSlot'](1, '3');
+    expect(editor['selectedParts']()).toEqual([
+      { part: 1, label: 'Filament', slot: 3, color: null },
+    ]);
+    expect(editor['slotOptions']()).toEqual([
+      { number: 1, label: 'Slot 1 – #FF0000 · PLA' },
+      { number: 2, label: 'Slot 2 – unknown filament' },
+      { number: 3, label: 'Slot 3 – unknown filament' },
+    ]);
+
+    editor['removeSlot'](2);
+
+    expect(editor['slots']()).toHaveLength(2);
+    expect(editor['objects']()[1].parts).toEqual([{ part: 1, slot: 2 }]);
+  });
+
+  it('stops adding slots at the most', async () => {
+    const editor = page(await open());
+    for (let index = 0; index < 20; index++) {
+      editor['addSlot']();
+    }
+    expect(editor['slots']()).toHaveLength(16);
+  });
+
+  it('gives copies of one object the same slots and refuses slots that do not exist', async () => {
+    const copies = {
+      ...CUBE_SCENE,
+      objects: [CUBE_SCENE.objects[0], { ...CUBE_SCENE.objects[0], buildItem: 1 }],
+    };
+    slicer.getDraftScene.mockReturnValue(of(copies));
+    const editor = page(await open());
+
+    editor['setPartSlot'](1, '2');
+    expect(editor['objects']()[0].parts[0].slot).toBe(1);
+
+    editor['selectObject'](0);
+    editor['setPartSlot'](1, '2');
+    editor['setPartSlot'](1, '3');
+    editor['setPartSlot'](1, 'x');
+
+    expect(editor['objects']()[0].parts[0].slot).toBe(2);
+    expect(editor['objects']()[1].parts[0].slot).toBe(2);
+  });
+
+  it('names the parts of an object with several', async () => {
+    const parts = {
+      ...CUBE_SCENE,
+      objects: [
+        {
+          ...CUBE_SCENE.objects[0],
+          parts: [cubePart(10, 1, 4), cubePart(5, 2, 9)],
+        },
+      ],
+    };
+    slicer.getDraftScene.mockReturnValue(of(parts));
+    const editor = page(await open());
+
+    expect(editor['selectedParts']()).toEqual([]);
+    editor['selectObject'](0);
+
+    expect(editor['selectedParts']()).toEqual([
+      { part: 4, label: 'Part 1', slot: 1, color: '#FF0000' },
+      { part: 9, label: 'Part 2', slot: 2, color: null },
+    ]);
+
+    editor['changeSlot']({
+      slot: 2,
+      value: { type: 'PETG', color: '#00FF00', spoolmanFilamentId: 4, name: 'Acme PETG Green' },
+    });
+    expect(editor['selectedParts']()[1]).toEqual({
+      part: 9,
+      label: 'Part 2',
+      slot: 2,
+      color: '#00FF00',
+    });
+    expect(editor['slotOptions']()[1].label).toBe('Slot 2 – #00FF00 · Acme PETG Green');
+  });
+
+  it('picks slots from Spoolman when the settings say so', async () => {
+    const editor = page(await open());
+    expect(editor['filamentSelection']()).toBe(false);
+
+    editor['onFilamentSelection'](true);
+
+    expect(editor['filamentSelection']()).toBe(true);
   });
 });

@@ -26,7 +26,7 @@ class EditorSliceStoreTest {
         Path file = Files.createTempFile(dir, "slice", ".3mf");
         SlicePlan plan = new SlicePlan("3mf", List.of(1), "P1S", null, false, null, null, 1, Map.of(), false,
                 null, null);
-        return new EditorSlice(owner, file, plan, Duration.ofMinutes(1), List.of());
+        return new EditorSlice(owner, file, plan, Duration.ofMinutes(1), List.of(), List.of());
     }
 
     @Test

@@ -93,15 +93,17 @@ public final class NewProjectWriter {
                             + " isn't in the model or is placed twice");
                 }
                 List<Integer> partIds = new ArrayList<>();
-                for (int part = 0; part < sceneObject.parts().size(); part++) {
+                List<Integer> slots = new ArrayList<>();
+                for (ScenePart part : sceneObject.parts()) {
                     partIds.add(nextId++);
+                    slots.add(object.partSlots().getOrDefault(part.part(), part.slot()));
                 }
                 int objectId = nextId++;
                 String name = sceneObject.name();
                 if (name == null || name.isBlank()) {
                     name = "Object " + (object.buildItem() + 1);
                 }
-                placed.add(new Placed(plate, objectId, partIds, name, sceneObject.parts(),
+                placed.add(new Placed(plate, objectId, partIds, slots, name, sceneObject.parts(),
                         object.placement().then(grid.toPlate(plate)).toAttribute()));
             }
         }
@@ -157,11 +159,12 @@ public final class NewProjectWriter {
         for (Placed object : placed) {
             text.append(" <object id=\"").append(object.objectId()).append("\">\n");
             metadata(text, "  ", "name", object.name());
-            metadata(text, "  ", "extruder", "1");
-            for (int partId : object.partIds()) {
-                text.append("  <part id=\"").append(partId).append("\" subtype=\"normal_part\">\n");
+            metadata(text, "  ", "extruder", String.valueOf(object.slots().getFirst()));
+            for (int part = 0; part < object.partIds().size(); part++) {
+                text.append("  <part id=\"").append(object.partIds().get(part)).append("\" subtype=\"normal_part\">\n");
                 metadata(text, "   ", "name", object.name());
                 metadata(text, "   ", "matrix", IDENTITY_MATRIX);
+                metadata(text, "   ", "extruder", String.valueOf(object.slots().get(part)));
                 text.append("  </part>\n");
             }
             text.append(" </object>\n");
@@ -207,8 +210,11 @@ public final class NewProjectWriter {
         zip.closeEntry();
     }
 
-    /** An object of the new file: its parts get the ids {@code partIds}, the object {@code objectId}. */
-    private record Placed(int plate, int objectId, List<Integer> partIds, String name, List<ScenePart> parts,
-                          String transform) {
+    /**
+     * An object of the new file: its parts get the ids {@code partIds} and the filament slots
+     * {@code slots}, the object {@code objectId}.
+     */
+    private record Placed(int plate, int objectId, List<Integer> partIds, List<Integer> slots, String name,
+                          List<ScenePart> parts, String transform) {
     }
 }

@@ -16,10 +16,20 @@ export interface SlicerDraft {
   expiresAt: string;
 }
 
+/** A filament slot of the file (#110): a project's filament, or the one slot of other files. */
+export interface SceneSlot {
+  /** "PLA"; null when the file doesn't say. */
+  type: string | null;
+  /** "#RRGGBB"; null when the file doesn't say (drawn in the neutral colour). */
+  color: string | null;
+}
+
 /** A mesh of an object, in the object's own coordinates (mm). */
 export interface ScenePart {
-  /** "#RRGGBB" filament colour; null for the neutral colour. */
-  color: string | null;
+  /** The part it belongs to; one part may have several meshes. */
+  part: number;
+  /** The filament slot it is printed with (1-based). */
+  slot: number;
   /** x, y, z per vertex. */
   positions: Float32Array;
   /** Three vertex indices per triangle. */
@@ -30,6 +40,8 @@ export interface ScenePart {
 export interface SceneObject {
   /** Which build item of the file it is (0-based, in file order). */
   buildItem: number;
+  /** The 3MF object it places: objects with the same one are copies that share their slots. */
+  objectId: number;
   /** The name the slicer shows; null when the file has none. */
   name: string | null;
   /** The plate it is on (1-based). */
@@ -47,6 +59,8 @@ export interface EditorScene {
   /** Null when no printer is set up; the model is then centred on 0, 0. */
   bed: PreviewBed | null;
   plates: PreviewPlate[];
+  /** At least one. */
+  slots: SceneSlot[];
   objects: SceneObject[];
 }
 
@@ -92,6 +106,10 @@ export interface EditorSliceOptions {
   start: EditorSliceChoice;
   /** The designer's values; null for other files. */
   projectOverrides: SliceOverrides | null;
+  /** The project's filament count, which its own filaments need as slots (#110); 0 otherwise. */
+  projectSlots: number;
+  /** Slots are picked from Spoolman's filaments (Spoolman colour selection is on). */
+  filamentSelection: boolean;
 }
 
 /** The slice settings as the editor sends them: a choice plus every override filled in. */
@@ -104,12 +122,32 @@ export interface PlacedObject {
   buildItem: number;
   plate: number;
   placement: number[];
+  /** The filament slot of each of its parts (#110). */
+  parts: { part: number; slot: number }[];
+}
+
+/** A filament slot as it is sliced (#110); a Spoolman filament also prices its grams. */
+export interface EditorSliceSlot {
+  type: string | null;
+  color: string | null;
+  spoolmanFilamentId: number | null;
 }
 
 /** Slice the editor's arrangement: the settings and every plate and object (#109). */
 export interface EditorSliceRequest extends EditorSliceSettings {
   plates: PreviewPlate[];
   objects: PlacedObject[];
+  /** Slot 1 first; at least one. */
+  slots: EditorSliceSlot[];
+}
+
+/** What one slot used on a plate. */
+export interface EditorSliceFilament {
+  /** The slot (1-based); null when the slicer didn't say. */
+  slot: number | null;
+  type: string | null;
+  color: string | null;
+  grams: number | null;
 }
 
 /** One sliced plate: the numbers, or why OrcaSlicer refused it in `error`. */
@@ -119,7 +157,7 @@ export interface EditorSlicePlate {
   name: string | null;
   grams: number | null;
   printSeconds: number | null;
-  filaments: { type: string | null; color: string | null; grams: number | null }[];
+  filaments: EditorSliceFilament[];
   error: string | null;
 }
 

@@ -48,12 +48,16 @@ export class SliceSettings {
   readonly source = input.required<EditorSource>();
   /** While a slice is being queued. */
   readonly busy = input(false);
+  /** How many filament slots the editor has; the project's filaments need the project's count (#110). */
+  readonly slotCount = input(1);
 
   /** The chosen printer's bed, also for the printer the card starts with. */
   readonly bedChanged = output<PreviewBed>();
   /** Anything was changed: an earlier result no longer matches. */
   readonly changed = output<void>();
   readonly sliceRequested = output<EditorSliceSettings>();
+  /** Whether slots are picked from Spoolman, once the options are loaded. */
+  readonly filamentSelectionChanged = output<boolean>();
 
   protected readonly options = signal<EditorSliceOptions | null>(null);
   protected readonly loading = signal(true);
@@ -101,7 +105,8 @@ export class SliceSettings {
   });
 
   protected readonly projectFilamentsPossible = computed(() => {
-    return this.options()?.project ?? false;
+    const options = this.options();
+    return (options?.project ?? false) && options?.projectSlots === this.slotCount();
   });
 
   protected readonly filamentValid = computed(() => {
@@ -115,6 +120,11 @@ export class SliceSettings {
   protected readonly filamentError = computed(() => {
     if (!this.profiles() || this.filament().trim() === '' || this.filamentValid()) {
       return null;
+    }
+    const options = this.options();
+    if (this.filament() === PROJECT_FILAMENTS && options?.project) {
+      const slots = options.projectSlots;
+      return `The project's filaments need its ${slots} filament slots; choose a filament profile`;
     }
     return 'Choose a filament profile from the list';
   });
@@ -227,6 +237,7 @@ export class SliceSettings {
       next: (options) => {
         this.options.set(options);
         this.loading.set(false);
+        this.filamentSelectionChanged.emit(options.filamentSelection);
         if (options.printers.length === 0) {
           this.loadError.set('Add a printer with nozzles and profiles in Settings first.');
           return;

@@ -3,7 +3,9 @@ package com.beauver.printbridge.webslicer;
 import com.beauver.printbridge.slicing.SlicePlan;
 import com.beauver.printbridge.slicing.SliceWorker;
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.spoolman.SpoolmanCatalog;
 import com.beauver.printbridge.support.FakeSlicerClient;
+import com.beauver.printbridge.support.FakeSpoolmanClient;
 import com.beauver.printbridge.support.ModelFiles;
 import com.beauver.printbridge.support.TestData;
 import com.beauver.printbridge.support.ThreeMfFiles;
@@ -50,6 +52,12 @@ class EditorSliceResourceTest {
     @Inject
     EditorSliceService service;
 
+    @Inject
+    FakeSpoolmanClient spoolman;
+
+    @Inject
+    SpoolmanCatalog catalog;
+
     String bobToken;
     String aliceToken;
     String adminToken;
@@ -59,6 +67,8 @@ class EditorSliceResourceTest {
     void setUp() {
         data.reset();
         slicer.reset();
+        spoolman.reset();
+        catalog.clear();
         bobToken = data.accessToken(data.user("bob"));
         aliceToken = data.accessToken(data.user("alice"));
         adminToken = data.accessToken(data.admin());
@@ -103,7 +113,32 @@ class EditorSliceResourceTest {
     }
 
     private static Map<String, Object> object(int buildItem, int plate, List<Double> placement) {
-        return Map.of("buildItem", buildItem, "plate", plate, "placement", placement);
+        return object(buildItem, plate, placement, List.of());
+    }
+
+    private static Map<String, Object> object(int buildItem, int plate, List<Double> placement,
+                                              List<Map<String, Object>> parts) {
+        return Map.of("buildItem", buildItem, "plate", plate, "placement", placement, "parts", parts);
+    }
+
+    private static Map<String, Object> part(int part, int slot) {
+        return Map.of("part", part, "slot", slot);
+    }
+
+    private static Map<String, Object> slot(String type, String color, Long spoolmanFilamentId) {
+        Map<String, Object> slot = new HashMap<>();
+        slot.put("type", type);
+        slot.put("color", color);
+        slot.put("spoolmanFilamentId", spoolmanFilamentId);
+        return slot;
+    }
+
+    private static List<Map<String, Object>> slots(int count) {
+        List<Map<String, Object>> slots = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            slots.add(slot("PLA", null, null));
+        }
+        return slots;
     }
 
     private static Map<String, Object> plate(int index, String name) {
@@ -125,6 +160,7 @@ class EditorSliceResourceTest {
         request.put("overrides", Map.of("infill", 20, "wallLoops", 3, "supports", true));
         request.put("plates", List.of(plate(1, null)));
         request.put("objects", List.of(object(0, 1, at(128, 128))));
+        request.put("slots", slots(1));
         return request;
     }
 
@@ -182,6 +218,8 @@ class EditorSliceResourceTest {
                 .body("projectOverrides.infill", is(25))
                 .body("projectOverrides.wallLoops", is(3))
                 .body("projectOverrides.supports", is(true))
+                .body("projectSlots", is(1))
+                .body("filamentSelection", is(false))
                 .body("start.projectSettings", is(false))
                 .body("start.process", is("0.20mm Standard @BBL X1C"))
                 .body("start.projectFilaments", is(true));
@@ -300,6 +338,7 @@ class EditorSliceResourceTest {
         request.put("filament", null);
         request.put("objects", List.of(object(0, 1, at(50, 50)), object(1, 1, at(100, 50)),
                 object(2, 1, at(200, 200))));
+        request.put("slots", slots(2));
 
         slice(bobToken, path, request).statusCode(202);
         worker.drain();
@@ -320,6 +359,8 @@ class EditorSliceResourceTest {
         Map<String, Object> request = request();
         request.put("projectFilaments", false);
         request.put("objects", List.of(object(2, 1, at(128, 128))));
+        request.put("slots", List.of(slot("PLA", "#FF0000", null), slot("PETG", null, null),
+                slot("PLA", "#0000FF", null)));
 
         slice(bobToken, path, request).statusCode(202);
         worker.drain();
@@ -327,7 +368,116 @@ class EditorSliceResourceTest {
         SlicePlan plan = slicer.plans.getFirst();
         assertFalse(plan.projectPrinter());
         assertEquals(3, plan.filamentSlots());
+        assertEquals(List.of("#FF0000", "", "#0000FF"), plan.filamentColors());
         assertEquals(List.of(1), plan.plates());
+    }
+
+    @Test
+    void projectKeepsItsPrinterSettingsOnItsOwnPrinterWithAChosenProcess() {
+        String path = requestFile("project.3mf", ThreeMfFiles.bambuProject()
+                .entry("Metadata/project_settings.config", """
+                        {"printer_model": "Bambu Lab P1S", "nozzle_diameter": ["0.4"], "filament_type": ["PLA"]}
+                        """).build());
+        Map<String, Object> request = request();
+        request.put("objects", List.of(object(0, 1, at(50, 50)), object(1, 1, at(100, 50)),
+                object(2, 1, at(200, 200))));
+
+        slice(bobToken, path, request).statusCode(202);
+        worker.drain();
+
+        SlicePlan plan = slicer.plans.getFirst();
+        assertTrue(plan.projectPrinter());
+        assertEquals(PROCESS, plan.process());
+    }
+
+    @Test
+    void partsArePrintedWithTheirSlots() throws Exception {
+        int draft = createDraft(bobToken, "cube.stl", ModelFiles.cubeStl(10));
+        Map<String, Object> request = request();
+        request.put("objects", List.of(object(0, 1, at(128, 128), List.of(part(1, 2)))));
+        request.put("slots", List.of(slot("PLA", "#FF0000", null), slot("PETG", "#00FF00", null)));
+
+        slice(bobToken, "/api/web-slicer/drafts/" + draft, request).statusCode(202);
+        worker.drain();
+
+        assertEquals(2, slicer.plans.getFirst().filamentSlots());
+        assertEquals(List.of("#FF0000", "#00FF00"), slicer.plans.getFirst().filamentColors());
+        String settings = entries(slicer.files.getFirst()).get("Metadata/model_settings.config");
+        assertTrue(settings.contains("<metadata key=\"extruder\" value=\"2\"/>"));
+        assertFalse(settings.contains("<metadata key=\"extruder\" value=\"1\"/>"));
+    }
+
+    @Test
+    void projectPartsAndColoursAreWrittenIntoTheProject() throws Exception {
+        String path = requestFile("project.3mf", ThreeMfFiles.bambuProject().build());
+        Map<String, Object> request = request();
+        request.put("projectFilaments", true);
+        request.put("filament", null);
+        request.put("objects", List.of(object(0, 1, at(50, 50), List.of(part(1, 3))),
+                object(1, 1, at(100, 50), List.of(part(1, 3))), object(2, 1, at(200, 200), List.of(part(4, 1)))));
+        request.put("slots", List.of(slot("PLA", "#111111", null), slot("PLA", "#222222", null),
+                slot("PLA", "#333333", null)));
+
+        slice(bobToken, path, request).statusCode(202);
+        worker.drain();
+
+        assertNull(slicer.plans.getFirst().filament());
+        assertEquals(List.of(), slicer.plans.getFirst().filamentColors());
+        Map<String, String> project = entries(slicer.files.getFirst());
+        String modelSettings = project.get("Metadata/model_settings.config");
+        String body = modelSettings.substring(modelSettings.indexOf("<part id=\"1\""));
+        assertTrue(body.substring(0, body.indexOf("</part>")).contains("key=\"extruder\" value=\"3\""));
+        // Object 4's own mesh has no part entry: the object's extruder changes.
+        String objectFour = modelSettings.substring(modelSettings.indexOf("<object id=\"4\""));
+        assertTrue(objectFour.substring(0, objectFour.indexOf("<part")).contains("value=\"1\""));
+        assertTrue(project.get("Metadata/project_settings.config").contains("#333333"));
+    }
+
+    @Test
+    void invalidSlotsAreRefused() {
+        String path = requestFile("project.3mf", ThreeMfFiles.bambuProject().build());
+        Map<String, Object> request = request();
+        request.put("objects", List.of(object(2, 1, at(128, 128), List.of(part(3, 2)))));
+        slice(bobToken, path, request).statusCode(400).body("message", containsString("slot 2"));
+        request.put("objects", List.of(object(2, 1, at(128, 128), List.of(part(3, 1), part(3, 1)))));
+        slice(bobToken, path, request).statusCode(400).body("message", containsString("twice"));
+        request.put("objects", List.of(object(2, 1, at(128, 128), List.of(part(77, 1)))));
+        slice(bobToken, path, request).statusCode(400).body("message", containsString("no part 77"));
+        request.put("objects", List.of(object(0, 1, at(50, 50), List.of(part(1, 1))),
+                object(1, 1, at(100, 50), List.of(part(1, 2)))));
+        request.put("slots", slots(2));
+        slice(bobToken, path, request).statusCode(400).body("message", containsString("Copies"));
+        request.put("projectFilaments", true);
+        request.put("filament", null);
+        slice(bobToken, path, request).statusCode(400).body("message", containsString("its 3 filament slots"));
+        request.put("slots", slots(17));
+        slice(bobToken, path, request).statusCode(400);
+        assertEquals(0, worker.drain());
+    }
+
+    @Test
+    void spoolmanFilamentsOfTheSlotsPriceTheirGrams() {
+        data.setSpoolman(true, true, true);
+        spoolman.filaments.add(FakeSpoolmanClient.priced(7, "PLA", 25, 1000, null));
+        given().auth().oauth2(adminToken).contentType(ContentType.JSON)
+                .body(Map.of("currency", "EUR", "markup", 1, "pricePer100Grams", 10))
+                .put("/api/settings/pricing").then().statusCode(200);
+        int draft = createDraft(bobToken, "cube.stl", ModelFiles.cubeStl(10));
+        Map<String, Object> request = request();
+        request.put("slots", List.of(slot("PLA", "#00FF00", 7L)));
+
+        String id = slice(bobToken, "/api/web-slicer/drafts/" + draft, request).statusCode(202)
+                .extract().path("id");
+        worker.drain();
+
+        // 21 g at 25 for 1000 g instead of 10 per 100 g.
+        getSlice(bobToken, id).statusCode(200)
+                .body("plates[0].filaments[0].slot", is(1))
+                .body("price.amount", is(0.53f));
+        given().auth().oauth2(bobToken).get("/api/web-slicer/drafts/" + draft + "/slice-options").then()
+                .statusCode(200)
+                .body("filamentSelection", is(true))
+                .body("projectSlots", is(0));
     }
 
     @Test

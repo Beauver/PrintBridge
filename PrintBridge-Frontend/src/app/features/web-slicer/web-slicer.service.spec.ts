@@ -116,7 +116,15 @@ describe('WebSlicerService', () => {
       ...EDITOR_SLICE_OPTIONS.start,
       overrides: { infill: 15, wallLoops: 2, supports: false },
       plates: CUBE_SCENE.plates,
-      objects: [{ buildItem: 0, plate: 1, placement: CUBE_SCENE.objects[0].placement }],
+      objects: [
+        {
+          buildItem: 0,
+          plate: 1,
+          placement: CUBE_SCENE.objects[0].placement,
+          parts: [{ part: 1, slot: 1 }],
+        },
+      ],
+      slots: [{ type: 'PLA', color: '#FF0000', spoolmanFilamentId: null }],
     };
     service.slice({ kind: 'requestFile', requestId: 1, fileId: 7 }, request).subscribe();
     const post = http.expectOne({

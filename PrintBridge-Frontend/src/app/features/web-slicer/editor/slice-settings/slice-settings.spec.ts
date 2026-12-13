@@ -18,6 +18,7 @@ const PROJECT_OPTIONS: EditorSliceOptions = {
   project: true,
   projectPrinter: 'Bambu Lab P1S',
   projectNozzle: 0.4,
+  projectSlots: 1,
   start: {
     printerId: 1,
     nozzle: 0.4,
@@ -129,6 +130,36 @@ describe('SliceSettings', () => {
     expect(settings['process']()).toBe(SLICER_PROFILES.processes[0]);
     expect(settings['filament']()).toBe(PROJECT_FILAMENTS);
     expect(settings['infill']()).toBe(25);
+  });
+
+  it("offers the project's filaments only with the project's number of slots", () => {
+    slicer.getSliceOptions.mockReturnValue(of(PROJECT_OPTIONS));
+    const fixture = create();
+    const settings = fixture.componentInstance;
+    expect(settings['filamentValid']()).toBe(true);
+
+    fixture.componentRef.setInput('slotCount', 2);
+
+    expect(settings['projectFilamentsPossible']()).toBe(false);
+    expect(settings['canSlice']()).toBe(false);
+    expect(settings['filamentError']()).toBe(
+      "The project's filaments need its 1 filament slots; choose a filament profile",
+    );
+  });
+
+  it('tells whether slots are picked from Spoolman', () => {
+    slicer.getSliceOptions.mockReturnValue(
+      of({ ...EDITOR_SLICE_OPTIONS, filamentSelection: true }),
+    );
+    const selections: boolean[] = [];
+    const fixture = TestBed.createComponent(SliceSettings);
+    fixture.componentRef.setInput('source', { kind: 'draft', draftId: 5 });
+    fixture.componentInstance.filamentSelectionChanged.subscribe((enabled) => {
+      selections.push(enabled);
+    });
+    fixture.detectChanges();
+
+    expect(selections).toEqual([true]);
   });
 
   it("takes the new printer's nozzle when it lacks the chosen one", () => {

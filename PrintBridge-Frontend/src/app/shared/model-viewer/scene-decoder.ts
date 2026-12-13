@@ -1,17 +1,19 @@
 import { PreviewBed, PreviewPlate } from '../../core/models/model-preview.model';
-import { EditorScene, SceneObject } from '../../core/models/web-slicer.model';
+import { EditorScene, SceneObject, SceneSlot } from '../../core/models/web-slicer.model';
 
 const MAGIC = 'PBS1';
 
 interface SceneHeader {
   bed: PreviewBed | null;
   plates: PreviewPlate[];
+  slots: SceneSlot[];
   objects: {
     buildItem: number;
+    objectId: number;
     name: string | null;
     plate: number;
     placement: number[];
-    parts: { color: string | null; vertices: number; triangles: number }[];
+    parts: { part: number; slot: number; vertices: number; triangles: number }[];
   }[];
 }
 
@@ -43,15 +45,16 @@ export function decodeScene(buffer: ArrayBuffer): EditorScene {
       offset += positionBytes;
       const indices = new Uint32Array(buffer, offset, part.triangles * 3);
       offset += indexBytes;
-      return { color: part.color, positions, indices };
+      return { part: part.part, slot: part.slot, positions, indices };
     });
     return {
       buildItem: object.buildItem,
+      objectId: object.objectId,
       name: object.name,
       plate: object.plate,
       placement: object.placement,
       parts,
     };
   });
-  return { bed: header.bed, plates: header.plates, objects };
+  return { bed: header.bed, plates: header.plates, slots: header.slots, objects };
 }

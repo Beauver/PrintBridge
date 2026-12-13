@@ -9,6 +9,7 @@ import com.beauver.printbridge.modelfile.mesh.PreviewBed;
 import com.beauver.printbridge.modelfile.mesh.PreviewPlate;
 import com.beauver.printbridge.modelfile.mesh.SceneObject;
 import com.beauver.printbridge.modelfile.mesh.ScenePart;
+import com.beauver.printbridge.modelfile.mesh.SceneSlot;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -38,8 +39,8 @@ public final class StlSceneReader {
         }
         Transform placement = Transform.translation(centreX - (bounds.minX() + bounds.maxX()) / 2,
                 centreY - (bounds.minY() + bounds.maxY()) / 2, -bounds.minZ());
-        SceneObject object = new SceneObject(0, null, 1, placement.values(),
-                List.of(new ScenePart(null, positions, builder.indices())));
-        return new EditorScene(bed, List.of(new PreviewPlate(1, null)), List.of(object));
+        SceneObject object = new SceneObject(0, 1, null, 1, placement.values(),
+                List.of(new ScenePart(1, 1, positions, builder.indices())));
+        return new EditorScene(bed, List.of(new PreviewPlate(1, null)), List.of(SceneSlot.UNKNOWN), List.of(object));
     }
 }

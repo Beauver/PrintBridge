@@ -213,6 +213,7 @@ def parse_plate_result(out_dir, plate, output=""):
             continue  # a slot the plate doesn't use
         slot = int(filament.get("id", 1)) - 1
         filaments.append({
+            "slot": slot + 1,
             "type": value_at(types, slot),
             "color": value_at(colors, slot),
             "grams": round(float(filament.get("weight", 0)), 2),
@@ -293,6 +294,9 @@ class Slicer:
           overrides            JSON with a few process settings to keep from the project (optional)
           filament             filament profile to use (optional)
           filamentSlots        how many filament slots get that profile (default 1)
+          filamentColors       comma-separated #RRGGBB per slot, the colour each slot's copy of the
+                               filament profile gets (empty: the profile's own); sets the number
+                               of slots (optional)
           plates               comma-separated plate numbers (default 1)
           arrange=1            re-arrange the objects on the plate (another bed size, STL files)
           timeout              seconds for the whole file (default 600)
@@ -305,6 +309,9 @@ class Slicer:
         process = params.get("process", [""])[0]
         filament = params.get("filament", [""])[0]
         filament_slots = int(number_param(params, "filamentSlots", default=1, minimum=1, maximum=32))
+        filament_colors = parse_colors(params.get("filamentColors", [""])[0])
+        if filament_colors:
+            filament_slots = len(filament_colors)
         overrides = parse_overrides(params.get("overrides", [""])[0])
         arrange = params.get("arrange", ["0"])[0] == "1"
         machine = self.index.machine_for(printer, nozzle)
@@ -314,7 +321,7 @@ class Slicer:
         try:
             with tempfile.TemporaryDirectory(prefix="slice-") as work:
                 options = self._profile_options(work, machine, project_printer, process, overrides,
-                                                filament, filament_slots)
+                                                filament, filament_slots, filament_colors)
                 if arrange:
                     options += ["--arrange", "1"]
                 results = self._slice_plates(work, model_path, plates, options, time.monotonic() + timeout)
@@ -322,7 +329,8 @@ class Slicer:
         finally:
             self.lock.release()
 
-    def _profile_options(self, work, machine, project_printer, process, overrides, filament, filament_slots):
+    def _profile_options(self, work, machine, project_printer, process, overrides, filament, filament_slots,
+                         filament_colors):
         settings = []
         if not project_printer:
             settings.append(write_profile(work, "machine", self.index.resolve("machine", machine)))
@@ -341,8 +349,12 @@ class Slicer:
             profile = self.index.resolve("filament", filament)
             if profile is None:
                 raise BadRequest(f"Unknown filament profile: {filament}")
-            path = write_profile(work, "filament", profile)
-            options += ["--load-filaments", ";".join([path] * filament_slots)]
+            if filament_colors:
+                paths = [write_profile(work, f"filament-{slot}", with_color(profile, color))
+                         for slot, color in enumerate(filament_colors, start=1)]
+            else:
+                paths = [write_profile(work, "filament", profile)] * filament_slots
+            options += ["--load-filaments", ";".join(paths)]
         return options
 
     def _slice_plates(self, work, model_path, plates, options, deadline):
@@ -411,6 +423,23 @@ def parse_overrides(text):
     if not isinstance(overrides, dict) or not set(overrides) <= ALLOWED_OVERRIDES:
         raise BadRequest("Invalid overrides")
     return {key: str(value) for key, value in overrides.items()}
+
+
+def parse_colors(text):
+    """Filament colours per slot: "#RRGGBB" each, or empty for the profile's own; at most 32."""
+    if not text:
+        return []
+    colors = [part.strip() for part in text.split(",")]
+    if len(colors) > 32 or not all(color == "" or re.fullmatch(r"#[0-9A-Fa-f]{6}", color) for color in colors):
+        raise BadRequest("Invalid filamentColors")
+    return colors
+
+
+def with_color(profile, color):
+    """A copy of a filament profile in another colour; the profile itself for an empty colour."""
+    if not color:
+        return profile
+    return dict(profile, filament_colour=[color])
 
 
 def write_profile(work, kind, profile):

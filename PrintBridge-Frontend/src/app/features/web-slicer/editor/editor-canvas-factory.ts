@@ -10,6 +10,8 @@ export interface CanvasObject {
   object: EditorObject;
   shape: ObjectShape;
   outside: boolean;
+  /** "#RRGGBB" per mesh of the object, from its slot (#110); null for the neutral colour. */
+  colors: (string | null)[];
 }
 
 /** What the canvas tells the editor page. */

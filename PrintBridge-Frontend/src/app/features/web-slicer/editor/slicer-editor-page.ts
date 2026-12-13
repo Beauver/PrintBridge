@@ -25,6 +25,7 @@ import {
   SlicerDraft,
 } from '../../../core/models/web-slicer.model';
 import { PrintRequestsService } from '../../requests/print-requests.service';
+import { SpoolmanFilamentsService } from '../../requests/spoolman-filaments.service';
 import { WebSlicerService } from '../web-slicer.service';
 import { BoundsCache } from './bounds-cache';
 import {
@@ -56,6 +57,18 @@ import {
   sizeOf,
   Vector,
 } from './editor-model';
+import {
+  addSlot,
+  canRemoveSlot,
+  EditorSlot,
+  MAX_SLOTS,
+  meshColors,
+  readPartSlots,
+  readSlots,
+  removeSlot,
+  withPartSlot,
+} from './editor-slots';
+import { FilamentSlots, SlotChange } from './filament-slots/filament-slots';
 import { SliceResult } from './slice-result/slice-result';
 import { SliceSettings } from './slice-settings/slice-settings';
 import { HasUnsavedEdits } from './unsaved-edits.guard';
@@ -71,6 +84,21 @@ interface PlateOption {
   outside: boolean;
 }
 
+/** A part of the selected object with the slot it is printed with. */
+interface PartRow {
+  part: number;
+  label: string;
+  slot: number;
+  /** The slot's "#RRGGBB"; null while unknown. */
+  color: string | null;
+}
+
+/** A slot in a part's dropdown: "Slot 1 – #FF0000 · Acme PLA Basic". */
+interface SlotOption {
+  number: number;
+  label: string;
+}
+
 /** An object in the list beside the canvas. */
 interface ObjectRow {
   id: number;
@@ -83,10 +111,12 @@ interface ObjectRow {
  * with its plates and objects. Objects are moved, rotated, scaled, laid flat and arranged here,
  * and the arrangement is sliced as it is (#109); nothing is stored.
  */
-// TODO: #110 filament slots, #111 send to PrintBridge.
+// TODO: #111 send to PrintBridge.
 @Component({
   selector: 'app-slicer-editor-page',
-  imports: [RouterLink, SliceSettings, SliceResult],
+  imports: [RouterLink, SliceSettings, SliceResult, FilamentSlots],
+  // The Spoolman filaments the slots are picked from (#110), loaded once for the page.
+  providers: [SpoolmanFilamentsService],
   templateUrl: './slicer-editor-page.html',
   styleUrl: './slicer-editor-page.css',
 })
@@ -101,8 +131,11 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   readonly fileId = input<string>();
 
   private readonly host = viewChild<ElementRef<HTMLElement>>('host');
+  private readonly plateName = viewChild<ElementRef<HTMLInputElement>>('plateName');
   private readonly canvas = signal<EditorCanvasHandle | null>(null);
   private shapes: ObjectShape[] = [];
+  /** The part of each mesh, per object (in scene order). */
+  private meshParts: number[][] = [];
   private boundsCache = new BoundsCache([]);
   private framedPlate: number | null = null;
   private canvasRequested = false;
@@ -125,6 +158,8 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   protected readonly selectedPlate = signal(1);
   protected readonly selectedId = signal<number | null>(null);
   protected readonly layFlatMode = signal(false);
+  /** The plate on screen shows a name field instead of its button. */
+  protected readonly renamingPlate = signal(false);
   /** Scaling one axis scales the others along. */
   protected readonly uniformScale = signal(true);
   protected readonly axes: readonly Axis[] = ['x', 'y', 'z'];
@@ -133,6 +168,10 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   protected readonly slice = signal<EditorSlice | null>(null);
   protected readonly slicing = signal(false);
   protected readonly sliceError = signal<string | null>(null);
+  /** The filament slots (#110); slot 1 first. */
+  protected readonly slots = signal<EditorSlot[]>([]);
+  /** Slots are picked from Spoolman; known once the slice settings are loaded. */
+  protected readonly filamentSelection = signal(false);
 
   /** The file the editor works on, for the slice settings and slicing. */
   protected readonly source = computed((): EditorSource | null => {
@@ -217,6 +256,13 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     return canRemovePlate(this.plates(), this.objects(), this.selectedPlate());
   });
 
+  protected readonly removePlateTitle = computed(() => {
+    if (this.canRemoveCurrentPlate()) {
+      return 'Remove plate';
+    }
+    return 'Only an empty plate can be removed, and not the last one';
+  });
+
   protected readonly selected = computed(() => {
     const id = this.selectedId();
     return (
@@ -233,6 +279,46 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       return null;
     }
     return sizeOf(this.shapes[object.id], object.transform);
+  });
+
+  /** The slots a part of some object uses. */
+  protected readonly usedSlots = computed(() => {
+    const used = new Set<number>();
+    for (const object of this.objects()) {
+      for (const part of object.parts) {
+        used.add(part.slot);
+      }
+    }
+    return [...used];
+  });
+
+  /** The slots to choose from, with their colour and filament. */
+  protected readonly slotOptions = computed((): SlotOption[] => {
+    return this.slots().map((slot, index) => {
+      return { number: index + 1, label: slotOptionLabel(index + 1, slot) };
+    });
+  });
+
+  /** The selected object's parts; "Filament" for an object of one part. */
+  protected readonly selectedParts = computed((): PartRow[] => {
+    const object = this.selected();
+    const slots = this.slots();
+    if (!object) {
+      return [];
+    }
+    return object.parts.map((part, index) => {
+      let label = `Part ${index + 1}`;
+      if (object.parts.length === 1) {
+        label = 'Filament';
+      }
+      const slot = slots[part.slot - 1];
+      return {
+        part: part.part,
+        label,
+        slot: part.slot,
+        color: slot?.color ?? null,
+      };
+    });
   });
 
   /** Other plates the selected object can move to. */
@@ -267,15 +353,27 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       const objects = this.objects();
       const selectedId = this.selectedId();
       const outside = this.outsideIds();
+      const slots = this.slots();
       if (!canvas) {
         return;
       }
       const entries: CanvasObject[] = objects.map((object) => {
-        return { object, shape: this.shapes[object.id], outside: outside.has(object.id) };
+        return {
+          object,
+          shape: this.shapes[object.id],
+          outside: outside.has(object.id),
+          colors: meshColors(this.meshParts[object.id], object.parts, slots),
+        };
       });
       const frame = this.framedPlate !== plate;
       this.framedPlate = plate;
       canvas.show(plate, entries, selectedId, frame);
+    });
+    effect(() => {
+      // The name field replaces the plate's button: type straight away.
+      const field = this.plateName()?.nativeElement;
+      field?.focus();
+      field?.select();
     });
     effect(() => {
       const canvas = this.canvas();
@@ -299,6 +397,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   }
 
   protected selectPlate(index: number): void {
+    this.renamingPlate.set(false);
     this.selectedPlate.set(index);
     if (this.selected()?.plate !== index) {
       this.selectedId.set(null);
@@ -444,7 +543,18 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     this.sliceError.set(null);
     const version = this.version();
     this.slicer
-      .slice(source, { ...settings, plates: this.plates(), objects: this.placedObjects() })
+      .slice(source, {
+        ...settings,
+        plates: this.plates(),
+        objects: this.placedObjects(),
+        slots: this.slots().map((slot) => {
+          return {
+            type: slot.type,
+            color: slot.color,
+            spoolmanFilamentId: slot.spoolmanFilamentId,
+          };
+        }),
+      })
       .subscribe({
         next: (slice) => {
           this.slicing.set(false);
@@ -456,6 +566,62 @@ export class SlicerEditorPage implements HasUnsavedEdits {
           this.sliceError.set(errorMessage(err, 'Could not start slicing.'));
         },
       });
+  }
+
+  protected onFilamentSelection(enabled: boolean): void {
+    this.filamentSelection.set(enabled);
+  }
+
+  protected addSlot(): void {
+    if (this.slots().length >= MAX_SLOTS) {
+      return;
+    }
+    this.slots.set(addSlot(this.slots()));
+    this.markEdited();
+  }
+
+  /** Removes an unused slot; the slots after it move up one number. */
+  protected removeSlot(slot: number): void {
+    if (!canRemoveSlot(this.slots(), this.objects(), slot)) {
+      return;
+    }
+    const result = removeSlot(this.slots(), this.objects(), slot);
+    this.slots.set(result.slots);
+    this.objects.set(result.objects);
+    this.markEdited();
+  }
+
+  protected changeSlot(change: SlotChange): void {
+    this.slots.update((slots) => {
+      return slots.map((slot, index) => {
+        if (index === change.slot - 1) {
+          return change.value;
+        }
+        return slot;
+      });
+    });
+    this.markEdited();
+  }
+
+  /**
+   * Prints a part of the selected object with another slot. Copies of the same project object
+   * share their parts' slots, so they change along.
+   */
+  protected setPartSlot(part: number, value: string): void {
+    const slot = Number(value);
+    const selected = this.selected();
+    if (!selected || !Number.isInteger(slot) || slot < 1 || slot > this.slots().length) {
+      return;
+    }
+    this.objects.update((objects) => {
+      return objects.map((object) => {
+        if (object.objectId !== selected.objectId) {
+          return object;
+        }
+        return { ...object, parts: withPartSlot(object.parts, part, slot) };
+      });
+    });
+    this.markEdited();
   }
 
   protected addPlate(): void {
@@ -477,9 +643,31 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     this.markEdited();
   }
 
-  protected renameCurrentPlate(name: string): void {
-    this.plates.set(renamePlate(this.plates(), this.selectedPlate(), name));
+  protected startRenamingPlate(): void {
+    this.renamingPlate.set(true);
+  }
+
+  /** Enter or leaving the field keeps the name (empty = no name); only a changed name is an edit. */
+  protected finishRenamingPlate(name: string): void {
+    if (!this.renamingPlate()) {
+      return;
+    }
+    this.renamingPlate.set(false);
+    const plates = renamePlate(this.plates(), this.selectedPlate(), name);
+    const before = this.currentPlate()?.name ?? null;
+    const after =
+      plates.find((plate) => {
+        return plate.index === this.selectedPlate();
+      })?.name ?? null;
+    if (before === after) {
+      return;
+    }
+    this.plates.set(plates);
     this.markEdited();
+  }
+
+  protected cancelRenamingPlate(): void {
+    this.renamingPlate.set(false);
   }
 
   /** Moves the selected object to another plate, at the same place on the bed. */
@@ -593,6 +781,9 @@ export class SlicerEditorPage implements HasUnsavedEdits {
         buildItem: object.buildItem,
         plate: object.plate,
         placement: placementValues(restingMatrix(this.shapes[object.id], object.transform)),
+        parts: object.parts.map((part) => {
+          return { part: part.part, slot: part.slot };
+        }),
       };
     });
   }
@@ -672,12 +863,20 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       return entry.shape;
     });
     this.boundsCache = new BoundsCache(this.shapes);
+    this.meshParts = scene.objects.map((object) => {
+      return object.parts.map((part) => {
+        return part.part;
+      });
+    });
+    this.slots.set(readSlots(scene.slots));
     this.objects.set(
       scene.objects.map((object, id): EditorObject => {
         const transform = read[id].transform;
         return {
           id,
           buildItem: object.buildItem,
+          objectId: object.objectId,
+          parts: readPartSlots(object),
           label: object.name ?? `Object ${id + 1}`,
           plate: object.plate,
           transform,
@@ -748,6 +947,22 @@ export function parseNumber(value: string): number | null {
     return null;
   }
   return number;
+}
+
+/** "Slot 1 – #FF0000 · Acme PLA Basic"; the material without a Spoolman filament. */
+export function slotOptionLabel(number: number, slot: EditorSlot): string {
+  const details: string[] = [];
+  if (slot.color) {
+    details.push(slot.color);
+  }
+  const filament = slot.name ?? slot.type;
+  if (filament) {
+    details.push(filament);
+  }
+  if (details.length === 0) {
+    return `Slot ${number} – unknown filament`;
+  }
+  return `Slot ${number} – ${details.join(' · ')}`;
 }
 
 function increment(value: number): number {

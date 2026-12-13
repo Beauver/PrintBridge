@@ -8,9 +8,14 @@ import java.util.List;
  *
  * @param bed     the bed the objects are placed on; {@code null} when unknown (then centred on 0, 0)
  * @param plates  every plate, also the empty ones
+ * @param slots   the file's filament slots, at least one (#110)
  * @param objects the placed objects, in the order of the file's build items
  */
-public record EditorScene(PreviewBed bed, List<PreviewPlate> plates, List<SceneObject> objects) {
+public record EditorScene(
+        PreviewBed bed,
+        List<PreviewPlate> plates,
+        List<SceneSlot> slots,
+        List<SceneObject> objects) {
 
     public long triangleCount() {
         return objects.stream().mapToLong(SceneObject::triangleCount).sum();

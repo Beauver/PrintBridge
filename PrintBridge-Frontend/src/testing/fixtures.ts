@@ -301,7 +301,7 @@ export const RED_FOR_WHITE: FilamentChoice = {
 };
 
 /** A cube from 0, 0, 0 to `size` on every axis: 8 corners, 12 triangles. */
-export function cubePart(size: number, color: string | null = null): ScenePart {
+export function cubePart(size: number, slot = 1, part = 1): ScenePart {
   const positions: number[] = [];
   for (const z of [0, size]) {
     for (const y of [0, size]) {
@@ -314,7 +314,12 @@ export function cubePart(size: number, color: string | null = null): ScenePart {
     0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3,
     5, 3, 7, 5,
   ];
-  return { color, positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  return {
+    part,
+    slot,
+    positions: new Float32Array(positions),
+    indices: new Uint32Array(indices),
+  };
 }
 
 /** A 3MF placement that only moves: x, y, z. */
@@ -323,8 +328,8 @@ export function movedBy(x: number, y: number, z: number): number[] {
 }
 
 /**
- * Plate 1 "Lid" with a red 10 mm cube "Body" at 100, 100 and an unnamed 20 mm cube at 150, 100;
- * plate 2 empty; on a 256 × 256 × 250 bed.
+ * Plate 1 "Lid" with a 10 mm cube "Body" at 100, 100 in slot 1 (red PLA) and an unnamed 20 mm cube
+ * at 150, 100 in slot 2 (unknown); plate 2 empty; on a 256 × 256 × 250 bed.
  */
 export const CUBE_SCENE: EditorScene = {
   bed: { x: 256, y: 256, z: 250 },
@@ -332,15 +337,27 @@ export const CUBE_SCENE: EditorScene = {
     { index: 1, name: 'Lid' },
     { index: 2, name: null },
   ],
+  slots: [
+    { type: 'PLA', color: '#FF0000' },
+    { type: null, color: null },
+  ],
   objects: [
     {
       buildItem: 0,
+      objectId: 1,
       name: 'Body',
       plate: 1,
       placement: movedBy(100, 100, 0),
-      parts: [cubePart(10, '#FF0000')],
+      parts: [cubePart(10)],
     },
-    { buildItem: 1, name: null, plate: 1, placement: movedBy(150, 100, 0), parts: [cubePart(20)] },
+    {
+      buildItem: 1,
+      objectId: 2,
+      name: null,
+      plate: 1,
+      placement: movedBy(150, 100, 0),
+      parts: [cubePart(20, 2)],
+    },
   ],
 };
 
@@ -349,15 +366,18 @@ export function encodeScene(scene: EditorScene): ArrayBuffer {
   const header = {
     bed: scene.bed,
     plates: scene.plates,
+    slots: scene.slots,
     objects: scene.objects.map((object) => {
       return {
         buildItem: object.buildItem,
+        objectId: object.objectId,
         name: object.name,
         plate: object.plate,
         placement: object.placement,
         parts: object.parts.map((part) => {
           return {
-            color: part.color,
+            part: part.part,
+            slot: part.slot,
             vertices: part.positions.length / 3,
             triangles: part.indices.length / 3,
           };
@@ -440,6 +460,8 @@ export const EDITOR_SLICE_OPTIONS: EditorSliceOptions = {
     filament: 'Bambu PLA Basic @BBL X1C',
   },
   projectOverrides: null,
+  projectSlots: 0,
+  filamentSelection: false,
 };
 
 /** A finished editor slice: plate 1 sliced, plate 2 refused. */
@@ -455,7 +477,7 @@ export const EDITOR_SLICE: EditorSlice = {
       name: 'Lid',
       grams: 12.5,
       printSeconds: 3600,
-      filaments: [{ type: 'PLA', color: '#FF0000', grams: 12.5 }],
+      filaments: [{ slot: 1, type: 'PLA', color: '#FF0000', grams: 12.5 }],
       error: null,
     },
     {

@@ -65,7 +65,7 @@ class ProjectFileWriterTest {
     }
 
     private static LayoutObject at(int buildItem, double x, double y) {
-        return new LayoutObject(buildItem, Transform.translation(x, y, 0));
+        return new LayoutObject(buildItem, Transform.translation(x, y, 0), Map.of());
     }
 
     private static String entry(Path file, String name) throws IOException {
@@ -100,7 +100,7 @@ class ProjectFileWriterTest {
     void projectKeepsEverythingButTheLayout() throws Exception {
         ProjectLayout layout = new ProjectLayout(P1S, List.of(
                 new LayoutPlate("Front", List.of(at(1, 50, 60))),
-                new LayoutPlate("", List.of(at(0, 100, 100), at(2, 150, 120)))), Map.of());
+                new LayoutPlate("", List.of(at(0, 100, 100), at(2, 150, 120)))), Map.of(), List.of(), 0);
 
         Path file = write("project.3mf", ThreeMfFiles.bambuProject().build(), layout);
 
@@ -149,7 +149,7 @@ class ProjectFileWriterTest {
                 .entry("Metadata/plate_1.gcode", "G28")
                 .build();
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate("A", List.of(at(0, 10, 10))),
-                new LayoutPlate("B", List.of(at(1, 10, 10)))), Map.of());
+                new LayoutPlate("B", List.of(at(1, 10, 10)))), Map.of(), List.of(), 0);
 
         Path file = write("maps.3mf", project, layout);
 
@@ -166,7 +166,7 @@ class ProjectFileWriterTest {
     @Test
     void leftOutItemsAreRemovedAndInstancesRenumbered() throws Exception {
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(1, 40, 40)))),
-                Map.of());
+                Map.of(), List.of(), 0);
 
         Path file = write("project.3mf", ThreeMfFiles.bambuProject().build(), layout);
 
@@ -180,7 +180,7 @@ class ProjectFileWriterTest {
     @Test
     void changesTheProjectSettings() throws Exception {
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(0, 40, 40)))),
-                Map.of("sparse_infill_density", "40%", "wall_loops", "4"));
+                Map.of("sparse_infill_density", "40%", "wall_loops", "4"), List.of(), 0);
 
         Path file = write("project.3mf", ThreeMfFiles.bambuProject().build(), layout);
 
@@ -196,7 +196,7 @@ class ProjectFileWriterTest {
         for (int item = 0; item < 3; item++) {
             plates.add(new LayoutPlate(null, List.of(at(item, 10, 10))));
         }
-        ProjectLayout layout = new ProjectLayout(MINI, plates, Map.of());
+        ProjectLayout layout = new ProjectLayout(MINI, plates, Map.of(), List.of(), 0);
 
         Path file = write("project.3mf", ThreeMfFiles.bambuProject().build(), layout);
 
@@ -208,7 +208,7 @@ class ProjectFileWriterTest {
     @Test
     void stlBecomesANewProject() throws Exception {
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate("Only <one>", List.of(at(0, 128, 128)))),
-                Map.of());
+                Map.of(), List.of(), 0);
 
         Path file = write("cube.stl", ModelFiles.cubeStl(10), layout);
 
@@ -231,7 +231,7 @@ class ProjectFileWriterTest {
                         item(3, move(0, 0, 0)) + item(1, move(50, 0, 0))))
                 .build();
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(1, 40, 40))),
-                new LayoutPlate(null, List.of(at(0, 60, 60)))), Map.of());
+                new LayoutPlate(null, List.of(at(0, 60, 60)))), Map.of(), List.of(), 0);
 
         Path file = write("plain.3mf", plain, layout);
 
@@ -247,10 +247,10 @@ class ProjectFileWriterTest {
     void refusesLayoutsThatDontFitTheModel() {
         byte[] project = ThreeMfFiles.bambuProject().build();
         ProjectLayout unknown = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(7, 0, 0)))),
-                Map.of());
+                Map.of(), List.of(), 0);
         ProjectLayout twice = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(0, 0, 0))),
-                new LayoutPlate(null, List.of(at(0, 5, 5)))), Map.of());
-        ProjectLayout empty = new ProjectLayout(P1S, List.of(), Map.of());
+                new LayoutPlate(null, List.of(at(0, 5, 5)))), Map.of(), List.of(), 0);
+        ProjectLayout empty = new ProjectLayout(P1S, List.of(), Map.of(), List.of(), 0);
 
         assertThrows(InvalidLayoutException.class, () -> write("a.3mf", project, unknown));
         assertThrows(InvalidLayoutException.class, () -> write("b.3mf", project, twice));
@@ -262,7 +262,7 @@ class ProjectFileWriterTest {
     @Test
     void refusesModelsTheEditorCantOpen() {
         ProjectLayout layout = new ProjectLayout(P1S, List.of(new LayoutPlate(null, List.of(at(0, 0, 0)))),
-                Map.of());
+                Map.of(), List.of(), 0);
 
         assertThrows(ModelTooDetailedException.class, () -> {
             Path target = dir.resolve("big.3mf");

@@ -9,6 +9,8 @@ describe('BoundsCache', () => {
     const object: EditorObject = {
       id: 0,
       buildItem: 0,
+      objectId: 1,
+      parts: [{ part: 1, slot: 1 }],
       label: 'Body',
       plate: 1,
       transform,

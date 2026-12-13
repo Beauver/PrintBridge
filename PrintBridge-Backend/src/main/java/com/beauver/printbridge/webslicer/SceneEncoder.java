@@ -29,8 +29,9 @@ import java.util.zip.GZIPOutputStream;
  * uint32 headerLength     bytes of the header, a multiple of 4
  * header                  UTF-8 JSON, padded with spaces:
  *                         {"bed": {"x","y","z"} | null, "plates": [{"index","name"}],
- *                          "objects": [{"buildItem","name","plate","placement": [12 numbers],
- *                                       "parts": [{"color","vertices","triangles"}]}]}
+ *                          "slots": [{"type","color"}],
+ *                          "objects": [{"buildItem","objectId","name","plate","placement": [12 numbers],
+ *                                       "parts": [{"part","slot","vertices","triangles"}]}]}
  * per part, in order:     float32[vertices × 3] positions (mm), uint32[triangles × 3] indices
  * </pre>
  * {@code placement} is a 3MF transform: {@code m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32},
@@ -73,6 +74,7 @@ public class SceneEncoder {
         Map<String, Object> header = new LinkedHashMap<>();
         header.put("bed", scene.bed());
         header.put("plates", scene.plates());
+        header.put("slots", scene.slots());
         header.put("objects", scene.objects().stream().map(SceneEncoder::objectHeader).toList());
         StringBuilder json = new StringBuilder(objectMapper.writeValueAsString(header));
         while (json.toString().getBytes(StandardCharsets.UTF_8).length % 4 != 0) {
@@ -84,12 +86,14 @@ public class SceneEncoder {
     private static Map<String, Object> objectHeader(SceneObject object) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("buildItem", object.buildItem());
+        entry.put("objectId", object.objectId());
         entry.put("name", object.name());
         entry.put("plate", object.plate());
         entry.put("placement", object.placement());
         List<Map<String, Object>> parts = object.parts().stream().map(part -> {
             Map<String, Object> partEntry = new LinkedHashMap<>();
-            partEntry.put("color", part.color());
+            partEntry.put("part", part.part());
+            partEntry.put("slot", part.slot());
             partEntry.put("vertices", part.vertexCount());
             partEntry.put("triangles", part.triangleCount());
             return partEntry;

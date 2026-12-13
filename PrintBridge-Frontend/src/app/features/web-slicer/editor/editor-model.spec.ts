@@ -29,6 +29,7 @@ const BED = { x: 256, y: 256, z: 250 };
 function cubeAt(x: number, y: number, z: number, size = 10): SceneObject {
   return {
     buildItem: 0,
+    objectId: 1,
     name: null,
     plate: 1,
     placement: movedBy(x, y, z),
@@ -43,7 +44,16 @@ function editorObject(id: number, plate: number): EditorObject {
     rotation: { x: 0, y: 0, z: 0 },
     scale: { x: 1, y: 1, z: 1 },
   };
-  return { id, buildItem: id, label: `Object ${id + 1}`, plate, transform, original: transform };
+  return {
+    id,
+    buildItem: id,
+    objectId: id,
+    parts: [{ part: 1, slot: 1 }],
+    label: `Object ${id + 1}`,
+    plate,
+    transform,
+    original: transform,
+  };
 }
 
 function box(minX: number, minY: number, maxX: number, maxY: number): Box3 {

@@ -7,6 +7,7 @@ import com.beauver.printbridge.modelfile.project.LayoutObject;
 import com.beauver.printbridge.modelfile.project.LayoutPlate;
 import com.beauver.printbridge.modelfile.project.ProjectLayout;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -97,8 +98,8 @@ public final class BambuProjectRewriter {
                     } else if (name.equals(ThreeMfPackage.normalize(BambuProject.MODEL_SETTINGS))) {
                         writeModelSettings(in, out, placements, layout);
                     } else if (name.equals(ThreeMfPackage.normalize(BambuProject.PROJECT_SETTINGS))
-                            && !layout.projectSettings().isEmpty()) {
-                        writeProjectSettings(in, out, layout.projectSettings());
+                            && changesProjectSettings(layout)) {
+                        writeProjectSettings(in, out, layout);
                     } else {
                         in.transferTo(out);
                     }
@@ -206,6 +207,9 @@ public final class BambuProjectRewriter {
         Document document = Xml.document(new LimitedInputStream(in, new ReadBudget(), BambuProject.MODEL_SETTINGS,
                 ReadBudget.MAX_METADATA_BYTES));
         Element config = document.getDocumentElement();
+        for (Element object : children(config, "object")) {
+            setSlots(object, placements.slotsOf(idOf(object)));
+        }
         Map<Integer, Element> oldPlates = new HashMap<>();
         Map<String, String> identifyIds = new HashMap<>();
         for (Element plate : children(config, "plate")) {
@@ -233,6 +237,36 @@ public final class BambuProjectRewriter {
             config.insertBefore(plate, before);
         }
         Xml.write(document, new UnclosableOutputStream(out));
+    }
+
+    /**
+     * Sets the filament slot (extruder) of each listed part. A part without an entry of its own is
+     * the object's own mesh: its slot is the object's.
+     */
+    private static void setSlots(Element object, Map<Integer, Integer> partSlots) {
+        Map<Integer, Element> parts = new HashMap<>();
+        for (Element part : children(object, "part")) {
+            parts.put(idOf(part), part);
+        }
+        int objectId = idOf(object);
+        partSlots.forEach((partId, slot) -> {
+            Element part = parts.get(partId);
+            if (part != null) {
+                setMetadata(part, "extruder", String.valueOf(slot));
+            } else if (partId == objectId) {
+                setMetadata(object, "extruder", String.valueOf(slot));
+            } else {
+                throw new InvalidLayoutException("Object " + objectId + " has no part " + partId);
+            }
+        });
+    }
+
+    private static int idOf(Element element) {
+        try {
+            return Integer.parseInt(element.getAttribute("id").trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static void readOldPlate(Element plate, Map<Integer, Element> oldPlates, Map<String, String> identifyIds) {
@@ -271,7 +305,7 @@ public final class BambuProjectRewriter {
         }
     }
 
-    private static void writeProjectSettings(InputStream in, OutputStream out, Map<String, String> changes)
+    private static void writeProjectSettings(InputStream in, OutputStream out, ProjectLayout layout)
             throws IOException {
         byte[] bytes = new LimitedInputStream(in, new ReadBudget(), BambuProject.PROJECT_SETTINGS,
                 ReadBudget.MAX_SETTINGS_BYTES).readAllBytes();
@@ -279,8 +313,106 @@ public final class BambuProjectRewriter {
             out.write(bytes);
             return;
         }
-        changes.forEach(settings::put);
+        resizeFilaments(settings, layout.filamentSlots());
+        layout.projectSettings().forEach(settings::put);
+        if (!layout.filamentColors().isEmpty()) {
+            ArrayNode colors = settings.putArray("filament_colour");
+            layout.filamentColors().forEach(colors::add);
+        }
         out.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(settings));
+    }
+
+    private static boolean changesProjectSettings(ProjectLayout layout) {
+        return !layout.projectSettings().isEmpty() || !layout.filamentColors().isEmpty() || layout.filamentSlots() > 0;
+    }
+
+    /**
+     * Gives the project's filament settings {@code slots} filaments, as OrcaSlicer refuses a project
+     * whose parts use a slot its settings don't have. Every {@code filament_*} list (one or more
+     * values per filament) and the flush volumes get the last filament's values for new slots, or
+     * lose the slots that are gone. The slicer loads a filament profile per slot over them anyway.
+     */
+    static void resizeFilaments(ObjectNode settings, int slots) {
+        int filaments = settings.path("filament_colour").size();
+        if (filaments == 0) {
+            filaments = settings.path("filament_type").size();
+        }
+        if (slots <= 0 || filaments == 0 || slots == filaments) {
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        settings.fieldNames().forEachRemaining(keys::add);
+        for (String key : keys) {
+            if (!(settings.get(key) instanceof ArrayNode values)) {
+                continue;
+            }
+            if (key.equals("flush_volumes_matrix")) {
+                settings.set(key, resizeMatrix(values, filaments, slots));
+            } else if (key.startsWith("filament_") || key.equals("flush_volumes_vector")) {
+                settings.set(key, resizePerFilament(values, filaments, slots));
+            }
+        }
+    }
+
+    /** A list with the same number of values per filament; left alone when it isn't one. */
+    private static ArrayNode resizePerFilament(ArrayNode values, int filaments, int slots) {
+        if (values.isEmpty() || values.size() % filaments != 0) {
+            return values;
+        }
+        int perFilament = values.size() / filaments;
+        ArrayNode resized = JSON.createArrayNode();
+        for (int slot = 0; slot < slots; slot++) {
+            int source = Math.min(slot, filaments - 1);
+            for (int value = 0; value < perFilament; value++) {
+                resized.add(values.get(source * perFilament + value));
+            }
+        }
+        return resized;
+    }
+
+    /**
+     * The flush volumes from each filament to each other one (one square per extruder): new pairs
+     * flush as much as the most of the old ones, nothing from a filament to itself.
+     */
+    private static ArrayNode resizeMatrix(ArrayNode values, int filaments, int slots) {
+        int square = filaments * filaments;
+        if (values.isEmpty() || values.size() % square != 0) {
+            return values;
+        }
+        ArrayNode resized = JSON.createArrayNode();
+        for (int block = 0; block < values.size() / square; block++) {
+            String most = mostOf(values, block * square, square);
+            for (int row = 0; row < slots; row++) {
+                for (int column = 0; column < slots; column++) {
+                    if (row < filaments && column < filaments) {
+                        resized.add(values.get(block * square + row * filaments + column));
+                    } else if (row == column) {
+                        resized.add("0");
+                    } else {
+                        resized.add(most);
+                    }
+                }
+            }
+        }
+        return resized;
+    }
+
+    private static String mostOf(ArrayNode values, int from, int count) {
+        double most = 0;
+        String text = "0";
+        for (int index = from; index < from + count; index++) {
+            String value = values.get(index).asText();
+            try {
+                double number = Double.parseDouble(value);
+                if (number > most) {
+                    most = number;
+                    text = value;
+                }
+            } catch (NumberFormatException e) {
+                // Not a number: not a volume to copy.
+            }
+        }
+        return text;
     }
 
     private static String nameOf(LayoutPlate plate) {
@@ -295,6 +427,30 @@ public final class BambuProjectRewriter {
         metadata.setAttribute("key", key);
         metadata.setAttribute("value", value);
         parent.appendChild(metadata);
+    }
+
+    /**
+     * Changes the metadata with this key, or adds it after the other metadata: OrcaSlicer reads a
+     * part's metadata after its {@code mesh_stat} as the object's.
+     */
+    private static void setMetadata(Element parent, String key, String value) {
+        for (Element metadata : children(parent, "metadata")) {
+            if (metadata.getAttribute("key").equals(key)) {
+                metadata.setAttribute("value", value);
+                return;
+            }
+        }
+        Element metadata = parent.getOwnerDocument().createElement("metadata");
+        metadata.setAttribute("key", key);
+        metadata.setAttribute("value", value);
+        Node before = null;
+        NodeList nodes = parent.getChildNodes();
+        for (int i = 0; i < nodes.getLength() && before == null; i++) {
+            if (nodes.item(i) instanceof Element element && !element.getTagName().equals("metadata")) {
+                before = element;
+            }
+        }
+        parent.insertBefore(metadata, before);
     }
 
     private static Map<String, String> metadataOf(Element parent) {
@@ -331,7 +487,7 @@ public final class BambuProjectRewriter {
     }
 
     /** The layout matched to the build items: by item index, and per plate in order. */
-    private record Placements(Map<Integer, Placed> byItem) {
+    private record Placements(Map<Integer, Placed> byItem, Map<Integer, Map<Integer, Integer>> slotsByObject) {
 
         static Placements of(ProjectLayout layout, List<Integer> objectIds) {
             Map<Integer, LayoutObject> objects = new HashMap<>();
@@ -351,6 +507,7 @@ public final class BambuProjectRewriter {
             Map<Integer, Integer> keptPerObject = new HashMap<>();
             Map<Integer, Integer> seenPerObject = new HashMap<>();
             Map<Integer, Placed> byItem = new HashMap<>();
+            Map<Integer, Map<Integer, Integer>> slotsByObject = new HashMap<>();
             for (int item = 0; item < objectIds.size(); item++) {
                 int objectId = objectIds.get(item);
                 int originalInstance = seenPerObject.merge(objectId, 1, Integer::sum) - 1;
@@ -358,12 +515,30 @@ public final class BambuProjectRewriter {
                 if (object == null) {
                     continue;
                 }
+                addSlots(slotsByObject, objectId, object.partSlots());
                 int instance = keptPerObject.merge(objectId, 1, Integer::sum) - 1;
                 int plate = plateOf.get(item);
                 String transform = object.placement().then(grid.toPlate(plate)).toAttribute();
                 byItem.put(item, new Placed(plate, objectId, instance, originalInstance, transform));
             }
-            return new Placements(byItem);
+            return new Placements(byItem, slotsByObject);
+        }
+
+        /** Copies of one object share its parts, so they must agree on the slots. */
+        private static void addSlots(Map<Integer, Map<Integer, Integer>> slotsByObject, int objectId,
+                                     Map<Integer, Integer> partSlots) {
+            Map<Integer, Integer> slots = slotsByObject.computeIfAbsent(objectId, id -> new HashMap<>());
+            partSlots.forEach((part, slot) -> {
+                Integer earlier = slots.putIfAbsent(part, slot);
+                if (earlier != null && !earlier.equals(slot)) {
+                    throw new InvalidLayoutException("Copies of object " + objectId
+                            + " have different filaments for one part");
+                }
+            });
+        }
+
+        Map<Integer, Integer> slotsOf(int objectId) {
+            return slotsByObject.getOrDefault(objectId, Map.of());
         }
 
         List<Placed> onPlate(int plate) {

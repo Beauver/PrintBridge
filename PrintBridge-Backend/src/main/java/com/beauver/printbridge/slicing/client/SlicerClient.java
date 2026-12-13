@@ -98,6 +98,9 @@ public class SlicerClient {
         if (plan.filament() != null) {
             params.put("filament", plan.filament());
             params.put("filamentSlots", String.valueOf(plan.filamentSlots()));
+            if (!plan.filamentColors().isEmpty()) {
+                params.put("filamentColors", String.join(",", plan.filamentColors()));
+            }
         }
         if (!plan.overrides().isEmpty()) {
             params.put("overrides", json(plan.overrides()));

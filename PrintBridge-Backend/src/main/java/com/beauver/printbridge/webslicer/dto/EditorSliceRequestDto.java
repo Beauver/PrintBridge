@@ -15,6 +15,8 @@ import java.util.List;
  * @param projectFilaments slice with the project's filaments (projects only); otherwise
  *                         {@code filament} is required
  * @param plates           every plate of the editor, also empty ones (they aren't sliced)
+ * @param slots            the filament slots (#110); with {@code projectFilaments} as many as the
+ *                         project has
  */
 public record EditorSliceRequestDto(
         @NotNull Long printerId,
@@ -25,5 +27,6 @@ public record EditorSliceRequestDto(
         @Size(max = 200) String filament,
         @NotNull @Valid SliceOverridesDto overrides,
         @NotNull @Size(min = 1, max = 500) List<@NotNull @Valid EditorPlateDto> plates,
-        @NotNull @Size(min = 1, max = 5000) List<@NotNull @Valid PlacedObjectDto> objects) {
+        @NotNull @Size(min = 1, max = 5000) List<@NotNull @Valid PlacedObjectDto> objects,
+        @NotNull @Size(min = 1, max = 16) List<@NotNull @Valid EditorSlotDto> slots) {
 }

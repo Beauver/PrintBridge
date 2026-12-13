@@ -4,6 +4,8 @@ import com.beauver.printbridge.auth.Caller;
 import com.beauver.printbridge.common.error.InvalidInputException;
 import com.beauver.printbridge.common.error.ResourceNotFoundException;
 import com.beauver.printbridge.common.error.UnprocessableContentException;
+import com.beauver.printbridge.filamentchoice.ChoiceSource;
+import com.beauver.printbridge.filamentchoice.dto.FilamentChoiceDto;
 import com.beauver.printbridge.modelfile.analysis.ModelSource;
 import com.beauver.printbridge.modelfile.exception.ModelAnalysisException;
 import com.beauver.printbridge.modelfile.exception.ModelTooDetailedException;
@@ -41,9 +43,12 @@ import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
 import com.beauver.printbridge.webslicer.dto.EditorPrinterDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceChoiceDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceFilamentDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceOptionsDto;
 import com.beauver.printbridge.webslicer.dto.EditorSlicePlateDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceRequestDto;
+import com.beauver.printbridge.webslicer.dto.EditorSlotDto;
+import com.beauver.printbridge.webslicer.dto.PartSlotDto;
 import com.beauver.printbridge.webslicer.dto.PlacedObjectDto;
 import com.beauver.printbridge.webslicer.dto.SliceOverridesDto;
 import io.quarkus.logging.Log;
@@ -59,9 +64,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
@@ -130,8 +137,10 @@ public class EditorSliceService {
             projectNozzle = project.get().nozzle();
             projectOverrides = SliceOverrides.fromSettings(project.get().keptSettings());
         }
+        int projectSlots = project.map(ProjectSettings::filamentSlots).orElse(0);
         return new EditorSliceOptionsDto(printers.stream().map(EditorSliceService::toDto).toList(),
-                project.isPresent(), projectPrinter, projectNozzle, startChoice, projectOverrides);
+                project.isPresent(), projectPrinter, projectNozzle, startChoice, projectOverrides, projectSlots,
+                settings.getSpoolman().colorSelection());
     }
 
     /**
@@ -183,20 +192,34 @@ public class EditorSliceService {
         checkProfiles(printer, nozzle, process, filament);
         Arrangement arrangement = arrange(request, PreviewService.bed(printer));
         Map<String, String> overrides = SliceOverrides.toSettings(request.overrides());
-        ProjectLayout layout = arrangement.layout();
+        Map<String, String> projectSettings = Map.of();
         if (request.projectSettings()) {
-            layout = new ProjectLayout(layout.bed(), layout.plates(), overrides);
+            projectSettings = overrides;
         }
+        List<String> projectColors = List.of();
+        if (filament == null) {
+            projectColors = projectColorsOf(request.slots());
+        }
+        ProjectLayout layout = new ProjectLayout(arrangement.layout().bed(), arrangement.layout().plates(),
+                projectSettings, projectColors, request.slots().size());
         Path file = writeProject(source, layout);
-        int filamentSlots = project.map(ProjectSettings::filamentSlots).orElse(1);
         Map<String, String> processOverrides = Map.of();
         if (process != null) {
             processOverrides = overrides;
         }
+        List<String> profileColors = List.of();
+        if (filament != null) {
+            profileColors = request.slots().stream().map(slot -> Objects.requireNonNullElse(slot.color(), ""))
+                    .toList();
+        }
+        // On the printer and nozzle it was made for, a project keeps its own printer settings, also with
+        // a chosen process: OrcaSlicer resolves overlapping parts differently with a loaded printer profile.
+        boolean projectPrinter = CustomResliceService.ownSettingsPossible(project, printer.model(), nozzle);
         SlicePlan plan = new SlicePlan("3mf", IntStream.rangeClosed(1, layout.plates().size()).boxed().toList(),
-                printer.model(), nozzle, request.projectSettings(), process, filament, filamentSlots,
-                processOverrides, false, null, null);
-        EditorSlice slice = new EditorSlice(caller.id(), file, plan, slicingSettings.timeout(), arrangement.plates());
+                printer.model(), nozzle, projectPrinter, process, filament, request.slots().size(),
+                processOverrides, false, null, null, profileColors);
+        EditorSlice slice = new EditorSlice(caller.id(), file, plan, slicingSettings.timeout(), arrangement.plates(),
+                request.slots());
         store.add(slice);
         queue.add(slice);
         return toDto(slice);
@@ -251,12 +274,20 @@ public class EditorSliceService {
         return process;
     }
 
-    /** The chosen filament; {@code null} for the project's own. */
+    /**
+     * The chosen filament; {@code null} for the project's own, which need exactly the project's slots
+     * (its filament settings are per slot).
+     */
     private static String checkFilament(EditorSliceRequestDto request, Optional<ProjectSettings> project) {
         if (request.projectFilaments()) {
             if (project.isEmpty()) {
                 throw new InvalidInputException("Only projects have filaments of their own; choose a filament "
                         + "profile");
+            }
+            int projectSlots = project.get().filamentSlots();
+            if (request.slots().size() != projectSlots) {
+                throw new InvalidInputException("The project's filaments need its " + projectSlots
+                        + " filament slots; choose a filament profile");
             }
             return null;
         }
@@ -299,7 +330,8 @@ public class EditorSliceService {
                         + " is on a plate that doesn't exist");
             }
             objectsByPlate.computeIfAbsent(object.plate(), plate -> new ArrayList<>())
-                    .add(new LayoutObject(object.buildItem(), placementOf(object)));
+                    .add(new LayoutObject(object.buildItem(), placementOf(object),
+                            partSlotsOf(object, request.slots().size())));
         }
         List<LayoutPlate> layoutPlates = new ArrayList<>();
         List<EditorPlateDto> slicedPlates = new ArrayList<>();
@@ -310,7 +342,31 @@ public class EditorSliceService {
                 slicedPlates.add(plate);
             }
         }
-        return new Arrangement(new ProjectLayout(bed, layoutPlates, Map.of()), slicedPlates);
+        return new Arrangement(new ProjectLayout(bed, layoutPlates, Map.of(), List.of(), 0), slicedPlates);
+    }
+
+    /** The slot per part id; every slot must be one of the request's. */
+    private static Map<Integer, Integer> partSlotsOf(PlacedObjectDto object, int slotCount) {
+        Map<Integer, Integer> slots = new HashMap<>();
+        for (PartSlotDto part : object.parts()) {
+            if (part.slot() > slotCount) {
+                throw new InvalidInputException("Object " + object.buildItem() + " uses filament slot "
+                        + part.slot() + ", which doesn't exist");
+            }
+            if (slots.put(part.part(), part.slot()) != null) {
+                throw new InvalidInputException("Object " + object.buildItem() + " lists part " + part.part()
+                        + " twice");
+            }
+        }
+        return slots;
+    }
+
+    /** The colours to write into the project's own filaments: only when every slot has one. */
+    private static List<String> projectColorsOf(List<EditorSlotDto> slots) {
+        if (slots.stream().anyMatch(slot -> slot.color() == null)) {
+            return List.of();
+        }
+        return slots.stream().map(EditorSlotDto::color).toList();
     }
 
     private static Transform placementOf(PlacedObjectDto object) {
@@ -371,7 +427,7 @@ public class EditorSliceService {
             }
         }
         EstimatedPriceDto price = pricing.estimate(List.of(new PricedItem(1, false, infoOf(plates, grams,
-                        printSeconds), List.of())))
+                        printSeconds), choicesOf(plates, slice.slots()))))
                 .map(estimate -> new EstimatedPriceDto(estimate.amount(), estimate.partial()))
                 .orElse(null);
         return new EditorSliceDto(slice.id(), status, null, plan.printer(), plan.nozzle(), plates, grams,
@@ -387,10 +443,11 @@ public class EditorSliceService {
                 continue;
             }
             EditorPlateDto editorPlate = slice.plates().get(position);
-            List<FilamentDto> filaments = List.of();
+            List<EditorSliceFilamentDto> filaments = List.of();
             if (plate.filaments() != null) {
                 filaments = plate.filaments().stream()
-                        .map(filament -> new FilamentDto(filament.type(), filament.color(), filament.grams()))
+                        .map(filament -> new EditorSliceFilamentDto(filament.slot(), filament.type(),
+                                filament.color(), filament.grams()))
                         .toList();
             }
             plates.add(new EditorSlicePlateDto(editorPlate.index(), editorPlate.name(), plate.grams(),
@@ -404,10 +461,39 @@ public class EditorSliceService {
         List<PlateDto> plateInfo = plates.stream()
                 .filter(plate -> plate.grams() != null)
                 .map(plate -> new PlateDto(plate.index(), plate.name(), null, null, null, plate.grams(), false,
-                        plate.printSeconds(), null, plate.filaments(), null))
+                        plate.printSeconds(), null, filamentsOf(plate), null))
                 .toList();
         return new ModelInfoDto(ModelInfoStatus.ANALYZED, ModelSource.BAMBU, null, grams, WeightKind.EXACT,
                 printSeconds, null, null, plateInfo, null);
+    }
+
+    private static List<FilamentDto> filamentsOf(EditorSlicePlateDto plate) {
+        return plate.filaments().stream()
+                .map(filament -> new FilamentDto(filament.type(), filament.color(), filament.grams()))
+                .toList();
+    }
+
+    /**
+     * The Spoolman filaments of the slots as choices for the sliced colours, so a slot's filament
+     * prices what the plate uses of that slot.
+     */
+    private static List<FilamentChoiceDto> choicesOf(List<EditorSlicePlateDto> plates, List<EditorSlotDto> slots) {
+        List<FilamentChoiceDto> choices = new ArrayList<>();
+        for (EditorSlicePlateDto plate : plates) {
+            for (EditorSliceFilamentDto filament : plate.filaments()) {
+                Integer slot = filament.slot();
+                if (slot == null || slot < 1 || slot > slots.size()) {
+                    continue;
+                }
+                Long spoolmanFilamentId = slots.get(slot - 1).spoolmanFilamentId();
+                if (spoolmanFilamentId != null) {
+                    choices.add(new FilamentChoiceDto(null, false, plate.index(), filament.type(), filament.color(),
+                            spoolmanFilamentId, null, null, null, null, List.of(), null, false, null, null, null,
+                            false, ChoiceSource.MANUAL));
+                }
+            }
+        }
+        return choices;
     }
 
     private static EditorPrinterDto toDto(PrinterSettings printer) {

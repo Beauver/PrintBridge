@@ -9,6 +9,7 @@ import com.beauver.printbridge.modelfile.mesh.PreviewBed;
 import com.beauver.printbridge.modelfile.mesh.PreviewPlate;
 import com.beauver.printbridge.modelfile.mesh.SceneObject;
 import com.beauver.printbridge.modelfile.mesh.ScenePart;
+import com.beauver.printbridge.modelfile.mesh.SceneSlot;
 import com.beauver.printbridge.modelfile.threemf.ThreeMfGeometry.BuildItem;
 import com.beauver.printbridge.modelfile.threemf.ThreeMfGeometry.ComponentFilter;
 import java.io.IOException;
@@ -56,7 +57,7 @@ public final class ThreeMfSceneReader {
         if (objects.isEmpty()) {
             throw new ModelAnalysisException("The 3MF contains no geometry");
         }
-        return new EditorScene(bed, List.of(new PreviewPlate(1, null)), centre(objects, bed));
+        return new EditorScene(bed, List.of(new PreviewPlate(1, null)), slots(project), centre(objects, bed));
     }
 
     private static EditorScene plates(Reading reading, BambuProject project, PreviewBed bed) throws IOException {
@@ -92,7 +93,7 @@ public final class ThreeMfSceneReader {
         if (objects.isEmpty()) {
             throw new ModelAnalysisException("The project has no objects on its plates");
         }
-        return new EditorScene(bed, plates, objects);
+        return new EditorScene(bed, plates, slots(project), objects);
     }
 
     /**
@@ -123,11 +124,12 @@ public final class ThreeMfSceneReader {
                 positions[i + 2] = (float) z;
                 bounds.add(placement.x(x, y, z), placement.y(x, y, z), placement.z(x, y, z));
             }
-            String color = null;
+            int slot = 1;
             if (project != null) {
-                color = project.colorOf(item.objectId(), mesh.part());
+                slot = knownSlot(project, project.slotOf(item.objectId(), mesh.part()));
             }
-            parts.add(new ScenePart(color, positions, Arrays.copyOf(mesh.triangles(), mesh.triangleCount() * 3)));
+            parts.add(new ScenePart(mesh.part(), slot, positions,
+                    Arrays.copyOf(mesh.triangles(), mesh.triangleCount() * 3)));
         });
         if (parts.isEmpty()) {
             return Optional.empty();
@@ -136,7 +138,7 @@ public final class ThreeMfSceneReader {
         if (project != null) {
             name = project.nameOf(item.objectId());
         }
-        return Optional.of(new ReadObject(index, name, plate, placement, bounds, parts));
+        return Optional.of(new ReadObject(index, item.objectId(), name, plate, placement, bounds, parts));
     }
 
     /** The objects centred on the bed (or on 0, 0 without one) as a group, standing on it. */
@@ -161,9 +163,27 @@ public final class ThreeMfSceneReader {
 
     private static List<SceneObject> moved(List<ReadObject> objects, Transform move) {
         return objects.stream()
-                .map(object -> new SceneObject(object.buildItem(), object.name(), object.plate(),
+                .map(object -> new SceneObject(object.buildItem(), object.objectId(), object.name(), object.plate(),
                         object.placement().then(move).values(), object.parts()))
                 .toList();
+    }
+
+    /** The project's filaments as slots; one unknown slot for a file without them. */
+    private static List<SceneSlot> slots(BambuProject project) {
+        if (project == null || project.filaments().isEmpty()) {
+            return List.of(SceneSlot.UNKNOWN);
+        }
+        return project.filaments().stream()
+                .map(filament -> new SceneSlot(filament.type(), filament.color()))
+                .toList();
+    }
+
+    /** A slot the project has no filament for counts as slot 1, so every part has a slot of the scene. */
+    private static int knownSlot(BambuProject project, int slot) {
+        if (slot < 1 || slot > Math.max(1, project.filaments().size())) {
+            return 1;
+        }
+        return slot;
     }
 
     /** By identity: two build items may look the same. */
@@ -180,7 +200,7 @@ public final class ThreeMfSceneReader {
     }
 
     /** An object as read, before it is moved onto the bed; {@code bounds} as the file places it. */
-    private record ReadObject(int buildItem, String name, int plate, Transform placement, Bounds bounds,
-                              List<ScenePart> parts) {
+    private record ReadObject(int buildItem, int objectId, String name, int plate, Transform placement,
+                              Bounds bounds, List<ScenePart> parts) {
     }
 }

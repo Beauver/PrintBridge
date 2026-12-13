@@ -146,7 +146,7 @@ class HelperTest(unittest.TestCase):
         out = tempfile.mkdtemp()
         plate_output(out, 2, weight=12.345, time=600.4)
         self.assertEqual({"index": 2, "grams": 12.35, "seconds": 600,
-                          "filaments": [{"type": "PLA", "color": "#FFFFFF", "grams": 12.35}]},
+                          "filaments": [{"slot": 1, "type": "PLA", "color": "#FFFFFF", "grams": 12.35}]},
                          service.parse_plate_result(out, 2))
 
     def test_reads_refusals_and_missing_output(self):
@@ -206,6 +206,29 @@ class SlicerTest(unittest.TestCase):
         self.assertEqual(2, len(settings))
         self.assertEqual(3, len(command[command.index("--load-filaments") + 1].split(";")))
         self.assertEqual("1", command[command.index("--arrange") + 1])
+
+    def test_gives_each_slot_its_colour(self):
+        loaded = []
+
+        def runner(command, timeout, capture_output, check, cwd):
+            for path in command[command.index("--load-filaments") + 1].split(";"):
+                with open(path, encoding="utf-8") as file:
+                    loaded.append(json.load(file).get("filament_colour"))
+            return self.runner()(command, timeout, capture_output, check, cwd)
+
+        slicer = service.Slicer(self.index, runner)
+        slicer.slice("/tmp/model.3mf", self.params(filament="Acme PLA", filamentSlots="5",
+                                                   filamentColors="#FF0000,,#00ff00"))
+        self.assertEqual(3, len(loaded))
+        self.assertEqual(["#FF0000"], loaded[0])
+        self.assertNotEqual(["#FF0000"], loaded[1])
+        self.assertEqual(["#00ff00"], loaded[2])
+
+    def test_refuses_invalid_colours(self):
+        slicer = service.Slicer(self.index, self.runner())
+        for colors in ("red", "#FF0000,#12345", ",".join(["#FFFFFF"] * 33)):
+            with self.assertRaises(service.BadRequest):
+                slicer.slice("/tmp/model.3mf", self.params(filament="Acme PLA", filamentColors=colors))
 
     def test_process_profile_replaces_values_orca_rejects(self):
         loaded = []

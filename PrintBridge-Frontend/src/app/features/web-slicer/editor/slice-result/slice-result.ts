@@ -1,5 +1,5 @@
 import { Component, computed, input } from '@angular/core';
-import { EditorSlice } from '../../../../core/models/web-slicer.model';
+import { EditorSlice, EditorSliceFilament } from '../../../../core/models/web-slicer.model';
 import { formatDuration, formatGrams } from '../../../../shared/format/model-info-display';
 import { formatPrice } from '../../../../shared/format/price';
 
@@ -22,6 +22,7 @@ export class SliceResult {
 
   protected readonly formatGrams = formatGrams;
   protected readonly formatDuration = formatDuration;
+  protected readonly filamentTitle = filamentTitle;
 
   /** "~ €1.23", or null without a price. */
   protected readonly price = computed(() => {
@@ -31,4 +32,19 @@ export class SliceResult {
     }
     return `~ ${formatPrice(slice.price.amount, slice.currency)}`;
   });
+}
+
+/** "Slot 2 · PLA · 12.5 g": what a swatch stands for. */
+export function filamentTitle(filament: EditorSliceFilament): string {
+  const parts: string[] = [];
+  if (filament.slot !== null) {
+    parts.push(`Slot ${filament.slot}`);
+  }
+  if (filament.type) {
+    parts.push(filament.type);
+  }
+  if (filament.grams !== null) {
+    parts.push(formatGrams(filament.grams));
+  }
+  return parts.join(' · ');
 }

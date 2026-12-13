@@ -50,7 +50,7 @@ public class FakeSlicerClient extends SlicerClient {
         failure = null;
         answer = plan -> new SliceResponse(plan.plates().stream()
                 .map(index -> new SliceResponse.Plate(index, 20.0 + index, 600L * index,
-                        List.of(new SliceResponse.Filament("PLA", "#00FF00", 20.0 + index)), null))
+                        List.of(new SliceResponse.Filament(1, "PLA", "#00FF00", 20.0 + index)), null))
                 .toList());
     }
 

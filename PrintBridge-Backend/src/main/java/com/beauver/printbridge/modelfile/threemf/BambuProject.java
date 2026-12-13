@@ -132,15 +132,26 @@ final class BambuProject {
         return List.copyOf(used);
     }
 
+    /** The filament slot (1-based) a part is printed with: the part's own, else the object's, else 1. */
+    int slotOf(int objectId, int partId) {
+        Integer slot = partExtruders.getOrDefault(objectId, Map.of()).get(partId);
+        if (slot == null) {
+            slot = objectExtruders.getOrDefault(objectId, 1);
+        }
+        return slot;
+    }
+
+    /** The project's filaments in slot order; empty when it has no settings. */
+    List<Filament> filaments() {
+        return filaments;
+    }
+
     /**
      * The "#RRGGBB" colour of the filament a part is printed with: the part's own slot, else the
      * object's, else slot 1. {@code null} when the project doesn't say.
      */
     String colorOf(int objectId, int partId) {
-        Integer slot = partExtruders.getOrDefault(objectId, Map.of()).get(partId);
-        if (slot == null) {
-            slot = objectExtruders.getOrDefault(objectId, 1);
-        }
+        int slot = slotOf(objectId, partId);
         if (slot < 1 || slot > filaments.size()) {
             return null;
         }

@@ -6,6 +6,7 @@ import com.beauver.printbridge.modelfile.mesh.EditorScene;
 import com.beauver.printbridge.modelfile.mesh.PreviewBed;
 import com.beauver.printbridge.modelfile.mesh.PreviewPlate;
 import com.beauver.printbridge.modelfile.mesh.SceneObject;
+import com.beauver.printbridge.modelfile.mesh.SceneSlot;
 import com.beauver.printbridge.modelfile.mesh.ScenePart;
 import com.beauver.printbridge.support.ModelFiles;
 import com.beauver.printbridge.support.ThreeMfFiles;
@@ -66,7 +67,10 @@ class EditorSceneReaderTest {
         assertEquals(1, object.plate());
         assertNull(object.name());
         assertEquals(12, scene.triangleCount());
-        assertNull(object.parts().getFirst().color());
+        assertEquals(List.of(SceneSlot.UNKNOWN), scene.slots());
+        assertEquals(1, object.objectId());
+        assertEquals(1, object.parts().getFirst().part());
+        assertEquals(1, object.parts().getFirst().slot());
         // The cube keeps its own coordinates; the placement moves it to the middle of the bed.
         double[] local = localBounds(object);
         assertArrayEquals(new double[]{123 - local[0], 123 - local[1], -local[2]}, translation(object), 0.001);
@@ -115,11 +119,11 @@ class EditorSceneReaderTest {
         // Without the modifier (the 50 mm box): only the 10 mm cube.
         assertEquals(1, first.parts().size());
         assertArrayEquals(new double[]{0, 0, 0, 10, 10, 10}, localBounds(first), 0.001);
-        assertEquals("#FFFFFF", first.parts().getFirst().color());
+        assertEquals("#FFFFFF", colorOf(scene, first));
         assertArrayEquals(new double[]{0, 0, 0}, translation(first), 0.001);
         assertArrayEquals(new double[]{30, 0, 0}, translation(second), 0.001);
         // Plate 2 sits one stride (256 × 1.2) to the right in the project.
-        assertEquals("#FF0000", third.parts().getFirst().color());
+        assertEquals("#FF0000", colorOf(scene, third));
         assertArrayEquals(new double[]{-7.2, 0, 0}, translation(third), 0.001);
     }
 
@@ -188,5 +192,10 @@ class EditorSceneReaderTest {
                 .build();
         assertThrows(ModelAnalysisException.class, () -> read("noObjects.3mf", project, P1S));
         assertThrows(ModelAnalysisException.class, () -> read("broken.3mf", new byte[]{1, 2, 3}, P1S));
+    }
+
+    /** The colour of the slot the object's first part is printed with. */
+    private static String colorOf(EditorScene scene, SceneObject object) {
+        return scene.slots().get(object.parts().getFirst().slot() - 1).color();
     }
 }

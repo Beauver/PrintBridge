@@ -1,6 +1,6 @@
 # Web slicer
 
-Issues: #105 (parent), #108 (this part: setting, Slicer page, drafts and editor). Slicing from the editor (#109), filament slots (#110), *Send to PrintBridge* (#111) and saving G-code (#112) follow; until then edits are not stored anywhere.
+Issues: #105 (parent), #108 (setting, Slicer page, drafts and editor), #109 (slicing from the editor), #110 (filament slots). *Send to PrintBridge* (#111) and saving G-code (#112) follow; until then edits are not stored anywhere.
 
 An editor in the browser to place, rotate and scale the objects of a model and to arrange its plates, built on the [3D preview](model-preview.md). Slicing will go through the [server slicer](server-slicing.md) (OrcaSlicer), so the web slicer needs it.
 
@@ -26,17 +26,21 @@ On a file's Model card (request detail page), for everyone who may see the reque
 ## Editor
 
 - **Bed:** a draft is shown on the default printer's bed; a request file on the bed its preview uses (the printer it was sliced for, else the default printer). Objects are placed like in the preview: Bambu Studio / OrcaSlicer plates each on their own bed, everything else centred. Once the slice settings are loaded the bed is the chosen printer's (see [Slicing](#slicing)).
-- **Plates:** plate buttons as in the preview, with a "!" when something on that plate sticks out of the bed. **+ Plate** adds an empty plate at the end. The *Plate* card renames the plate on screen (empty = no name) and removes it: only an empty plate, and never the last one; the plates after it move up one number.
+- **Plates:** plate buttons as in the preview, with a "!" when something on that plate sticks out of the bed. **+ Plate** adds an empty plate at the end. The plate on screen has a pencil and a bin next to its button: the pencil turns the button into a name field (Enter or clicking elsewhere keeps the name, Escape cancels, empty = no name); the bin removes the plate, only an empty one and never the last one; the plates after it move up one number.
 - **Objects on this plate:** listed by name (from the project, else "Object N"); click one in the list or in the 3D view to select it, click empty space to deselect.
-- **Selected object:**
+- **Selected object** (in the left column under the slice settings on wide screens, below settings and result on narrower ones):
   - **Position (mm):** X and Y of the object's centre on the bed. Dragging the arrows in the 3D view does the same (only along the bed: objects always rest on the bed).
   - **Rotation (°):** X, Y and Z, on top of how the file had it, kept between −180 and 180.
   - **Scale (%)** per axis and **Size (mm)** per axis. With **Uniform** on, changing one axis scales all three in proportion. 1–10 000 %.
+  - **Filament** (one part) or **Part 1, Part 2, …** (several parts): the filament slot each part is printed with (#110), listed as "Slot 1 – #FF0000 · Acme PLA Basic" (the material without a Spoolman filament), with the slot's colour beside it. Copies of the same project object (build items of one object) always share their parts' slots, so changing one changes all copies.
   - **Move to plate:** the object goes to another plate at the same place on the bed, and that plate is shown.
 - **Toolbar:**
   - **Arrange:** places the objects of the plate on screen in rows, the deepest first, 5 mm apart, and centres them on the bed. What doesn't fit stays outside the bed (and is marked).
   - **Lay flat:** then click a face of an object; the object turns so that face lies on the bed. The mode ends after one face.
   - **Reset object:** puts the selected object back where the file had it.
+- **Filaments** (#110): the file's filament slots, numbered from 1: a project's filaments, else one slot (type and colour unknown until set). Each part is drawn in its slot's colour (grey while unknown).
+  - **Add slot** adds a slot like the last one, up to 16. **×** removes a slot that no part uses (never the last one); the slots after it move up one number, also on the parts.
+  - With Spoolman colour selection on (see [Spoolman](spoolman.md)) a slot's circle opens the Spoolman filament picker; the chosen filament sets the slot's colour (the first of a multi-colour filament) and material, and its name is shown. Otherwise each slot has a colour picker and a material list (PLA, PETG, ABS, ASA, TPU, PA, PC, PVA, HIPS plus the slots' own types).
 - **Outside the bed:** an object that sticks out of the bed or is higher than the build height is drawn orange, marked *Outside the bed* in the list and warned about in its card. Without printers there is no bed and nothing is outside.
 - **Leaving** the editor with edits asks "Leave the slicer? Your changes to the layout are not saved." (a reload or closing the tab doesn't ask).
 - Inputs accept a comma as decimal point; anything that isn't a number is ignored.
@@ -48,6 +52,8 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 - **Slice settings:** the same choices as the admin's *Re-slice with…* (see [server slicing](server-slicing.md#re-slice-with)), limited to the owned printers that are set up: printer, nozzle (the owned ones), process profile (or *Project's own settings* for a project on the printer and nozzle it was made for), filament profile (type to search; or *Project's filaments* for a project). It starts where *Re-slice with…* starts: a request file's last custom choice, else what the planner would pick.
 - **Infill (%), Walls, Supports:** always sent with the slice. A Bambu Studio / OrcaSlicer project starts from the designer's values (from its `project_settings.config`), other files from the chosen process profile (asked from the slicer); where a profile leaves a value to OrcaSlicer's default the field starts at 15 %, 2 walls, no supports. Infill and walls are whole numbers 0–100.
 - **Changing the printer** keeps each plate's layout: the plate's objects move together so the middle of all of them is the middle of the new bed. What doesn't fit is marked *Outside the bed*; slicing never re-arranges. The printer the settings start with moves the plates too if its bed differs from the one shown, without counting as an edit.
+- **Filaments when slicing** (#110): every slot is sliced with the chosen filament profile in that slot's colour (an unknown colour keeps the profile's). *Project's filaments* is only offered while the editor has as many slots as the project; with more or fewer slots the project's per-filament settings are extended (copies of the last filament) or cut to the slot count. The result lists per plate which slot used how much. The price uses each slot's Spoolman filament (its price per gram) where one is chosen, else the normal pricing.
+- **Project printer settings:** on the printer and nozzle a project was made for, its own printer settings are kept also with a chosen process profile, because OrcaSlicer prints overlapping parts with other filaments when a printer profile is loaded over a multi-colour project.
 - **Slice** sends the plates and every object exactly as they are on screen (also objects outside the bed; OrcaSlicer then refuses that plate) and shows **Slice result**:
   - *Waiting for slicer…* while queued, *Slicing…* while running (the page asks every 2 seconds).
   - Per plate: weight, print time and the filament colours, or why OrcaSlicer refused the plate. Empty plates are left out. The total and, with an automatic price, *~ price (estimate, one copy)* (*partial estimate* when some filament had no grams or price).
@@ -55,8 +61,8 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
   - A failed slice shows its reason (slicer unreachable, timed out, *Replaced by a newer slice*, *Server slicing was switched off*).
 - **One slice per user:** a new slice replaces the user's slice that is still waiting; a running one finishes. Editor slices go before the uploads' queue and use the same single slicer. At most 20 slices a minute per user. A result is kept for an hour.
 - **What is sliced:** the file is rewritten to a 3MF with the new layout (a temporary file, deleted after slicing):
-  - A Bambu Studio / OrcaSlicer project keeps everything of its own (settings, filaments, object settings, painting); only the build items' transforms and the plates in `model_settings.config` change. Objects not on any plate are left out; old G-code and slice info are dropped. With *Project's own settings* the infill, walls and supports are written into its `project_settings.config`; otherwise they go to the slicer as overrides.
-  - An STL or another 3MF becomes a new OrcaSlicer project: one object per build item with its meshes, and the plates.
+  - A Bambu Studio / OrcaSlicer project keeps everything of its own (settings, filaments, object settings, painting); only the build items' transforms, the plates and the parts' filaments (`extruder`) in `model_settings.config` change, and with a different slot count or *Project's filaments* the filament settings in `project_settings.config`. Objects not on any plate are left out; old G-code and slice info are dropped. With *Project's own settings* the infill, walls and supports are written into its `project_settings.config`; otherwise they go to the slicer as overrides.
+  - An STL or another 3MF becomes a new OrcaSlicer project: one object per build item with its meshes (each with its slot as `extruder`), and the plates.
   - Plates are placed the way OrcaSlicer finds them (plate N at a fixed offset next to plate 1, 1.2 × the bed apart, in a square grid), so the slicer puts each object on the plate it is on in the editor.
 
 ## Limits and errors
@@ -66,7 +72,7 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 | More placed triangles than the preview allows (`printbridge.preview.max-triangles`, 2 million) | "This model is too detailed for the slicer" |
 | A file the model reader refuses (no geometry, broken) | "This file can't be opened in the slicer" |
 | A draft of someone else, or a request the user can't see | `404` |
-| Slicing: a printer that isn't owned or set up, a nozzle it doesn't own, a profile the slicer doesn't know, a missing infill/walls/supports, a plate listed twice, an object on a plate that doesn't exist or with an invalid place | `400` with the reason, under *Slice result* |
+| Slicing: a printer that isn't owned or set up, a nozzle it doesn't own, a profile the slicer doesn't know, a missing infill/walls/supports, a plate listed twice, an object on a plate that doesn't exist or with an invalid place, a part on a slot that doesn't exist or listed twice, copies of one object with different slots, *Project's filaments* with another slot count | `400` with the reason, under *Slice result* |
 | Slicing: more than 20 slices a minute | `429` |
 | Slicing: the slicer can't be reached to check the profiles | `503` |
 | No WebGL, or the 3D code can't be downloaded | "Your browser can't show 3D (WebGL is off or not supported)." |
@@ -75,7 +81,7 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 
 ## How it works
 
-- **Scene:** `EditorSceneReader` (backend, `modelfile`) reads a file like `PreviewMeshReader`, but per object: one object per 3MF build item (an STL is one object), its parts in the object's own coordinates (components applied, the build item's transform not), and a `placement` (the build item's transform, moved onto the bed). Bambu Studio / OrcaSlicer object names are read from `model_settings.config`. `SceneEncoder` writes it in the preview's binary layout with magic `PBS1` (see [API](../api.md#web-slicer-logged-in)).
+- **Scene:** `EditorSceneReader` (backend, `modelfile`) reads a file like `PreviewMeshReader`, but per object: one object per 3MF build item (an STL is one object), its parts in the object's own coordinates (components applied, the build item's transform not), and a `placement` (the build item's transform, moved onto the bed). Bambu Studio / OrcaSlicer object names, the filaments (slots) and each part's filament are read from `model_settings.config` and `project_settings.config`; a part is the object's top-level component (or the object itself), and copies keep their 3MF object id. `SceneEncoder` writes it in the preview's binary layout with magic `PBS1` (see [API](../api.md#web-slicer-logged-in)).
 - **Editor maths** (`editor-model.ts`): the file's rotation and scale stay in a fixed `base` matrix per object (centred on the object's box); the user's edits are a position (x, y), a rotation and a scale on top of that. The height is always worked out so the lowest point is on the bed. `buildItem` keeps track of which item of the file an object is, so #109/#111 can write the edits back.
 - **3D view** (`editor-canvas.ts`): Three.js with orbit controls and a move handle (`TransformControls`, x and y only); it only renders when something changes. Clicks are told apart from drags by distance.
 - **Drafts:** `slicer_drafts` table, files under `STORAGE_PATH/drafts/<user id>/`; `DraftCleanup` (Quarkus scheduler, hourly) removes expired ones.
@@ -87,6 +93,6 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 - `app_settings.web_slicer_access` (V20): `OFF`, `ADMINS` or `EVERYONE`.
 - `slicer_drafts` (V20): `owner_id` (`ON DELETE CASCADE` from users), `original_filename`, `storage_path`, `file_type`, `size_bytes`, `created_at`.
 
-## Not included (in #108–#109)
+## Not included (in #108–#110)
 
-Filament slots and Spoolman in the editor (#110), *Send to PrintBridge* (#111), saving G-code (#112). Slicing with the editor's arrangement is #109 (above); the slice result is not stored. Out of #105 entirely: duplicating or deleting objects, several files in one scene, a layer/G-code preview, touch-optimised controls, multi-colour painting, sending to a printer, undo.
+*Send to PrintBridge* (#111), saving G-code (#112). The slice result is not stored. Per-slot filament profiles (every slot uses the one chosen filament profile). Out of #105 entirely: duplicating or deleting objects, several files in one scene, a layer/G-code preview, touch-optimised controls, multi-colour painting, sending to a printer, undo.
