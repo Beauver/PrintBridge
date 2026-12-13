@@ -1,5 +1,6 @@
 """Unit tests for slicer_service: run with `python3 -m unittest -v` in this folder (no OrcaSlicer needed)."""
 
+import io
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
@@ -224,6 +226,14 @@ class SlicerTest(unittest.TestCase):
         self.assertNotEqual(["#FF0000"], loaded[1])
         self.assertEqual(["#00ff00"], loaded[2])
 
+    def test_keeps_the_g_code_of_sliced_plates(self):
+        slicer = service.Slicer(self.index, self.runner({2: -50}))
+        gcode_dir = tempfile.mkdtemp()
+        slicer.slice("/tmp/model.3mf", self.params(plates="1,2,3"), gcode_dir)
+        self.assertEqual(["plate_1.gcode", "plate_3.gcode"], sorted(os.listdir(gcode_dir)))
+        with open(os.path.join(gcode_dir, "plate_3.gcode"), encoding="utf-8") as file:
+            self.assertIn("G1 X0", file.read())
+
     def test_refuses_invalid_colours(self):
         slicer = service.Slicer(self.index, self.runner())
         for colors in ("red", "#FF0000,#12345", ",".join(["#FFFFFF"] * 33)):
@@ -313,6 +323,18 @@ class HttpTest(unittest.TestCase):
         status, result = self.call("/slice?format=stl&printer=Acme%20One&nozzle=0.4", b"solid x")
         self.assertEqual(200, status)
         self.assertEqual(12.5, result["plates"][0]["grams"])
+
+    def test_slice_endpoint_with_g_code(self):
+        self.slicer.runner = fake_runner([], code_by_plate={2: -50})
+        path = "/slice?format=3mf&printer=Acme%20One&nozzle=0.4&plates=1,2&gcode=1"
+        request = urllib.request.Request(self.url + path, data=b"x", method="POST")
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual("application/zip", response.headers["Content-Type"])
+            archive = zipfile.ZipFile(io.BytesIO(response.read()))
+        self.assertEqual(["plate_1.gcode", "result.json"], sorted(archive.namelist()))
+        result = json.loads(archive.read("result.json"))
+        self.assertEqual("Refused", result["plates"][1]["error"])
+        self.assertIn(b"G1 X0", archive.read("plate_1.gcode"))
 
     def test_slice_errors(self):
         self.assertEqual(404, self.call("/other", b"x")[0])

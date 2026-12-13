@@ -1,6 +1,7 @@
 package com.beauver.printbridge.slicing;
 
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,7 +21,11 @@ public interface PrioritySlice {
 
     Duration timeout();
 
-    void completed(SliceResponse response);
+    /** Whether the slice keeps its G-code (#112). */
+    boolean keepGcode();
+
+    /** @param gcode the G-code per plate when {@link #keepGcode()}, else none; the job deletes it */
+    void completed(SliceResponse response, SlicedGcode gcode);
 
     void failed(String message);
 }

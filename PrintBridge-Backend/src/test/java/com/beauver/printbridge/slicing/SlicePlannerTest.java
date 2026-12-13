@@ -29,7 +29,7 @@ class SlicePlannerTest {
     static final PrinterSettings A1 = new PrinterSettings(2, "Bambu Lab A1", new BuildPlate(256, 256, 256),
             List.of(NOZZLE_04, NOZZLE_06), NOZZLE_06, "0.30mm Standard @A1", "PLA Basic @A1");
     static final SlicingSettings SETTINGS =
-            new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, A1), P1S, WebSlicerAccess.OFF);
+            new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, A1), P1S, WebSlicerAccess.OFF, false);
     static final Map<String, String> KEPT = Map.of("wall_loops", "4");
 
     private static Optional<ProjectSettings> project(BigDecimal nozzle, String printer) {

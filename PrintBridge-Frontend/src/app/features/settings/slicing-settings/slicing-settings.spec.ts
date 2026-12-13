@@ -10,7 +10,12 @@ import { SlicingSettingsCard } from './slicing-settings';
 describe('SlicingSettingsCard', () => {
   const settingsService = { updateSlicing: vi.fn() };
   const webSlicerAccess = { refresh: vi.fn() };
-  const OFF: SlicingSettings = { enabled: false, timeoutMinutes: 10, webSlicer: 'OFF' };
+  const OFF: SlicingSettings = {
+    enabled: false,
+    timeoutMinutes: 10,
+    webSlicer: 'OFF',
+    saveGcode: false,
+  };
 
   function create(settings: SlicingSettings = OFF, status: SlicerStatus | null = null) {
     const fixture = TestBed.createComponent(SlicingSettingsCard);
@@ -67,22 +72,36 @@ describe('SlicingSettingsCard', () => {
     });
   });
 
-  it('saves on/off, the timeout and the web slicer', () => {
-    const card = create({ enabled: true, timeoutMinutes: 20, webSlicer: 'ADMINS' });
+  it('saves on/off, the timeout, the web slicer and Save G-code', () => {
+    const card = create({
+      enabled: true,
+      timeoutMinutes: 20,
+      webSlicer: 'ADMINS',
+      saveGcode: true,
+    });
     expect(card['form'].getRawValue().webSlicer).toBe('ADMINS');
+    expect(card['form'].getRawValue().saveGcode).toBe(true);
     const saved = vi.fn();
     card.saved.subscribe(saved);
-    const response = { slicing: { enabled: true, timeoutMinutes: 30, webSlicer: 'EVERYONE' } };
+    const response = {
+      slicing: { enabled: true, timeoutMinutes: 30, webSlicer: 'EVERYONE', saveGcode: false },
+    };
     settingsService.updateSlicing.mockReturnValue(of(response));
     webSlicerAccess.refresh.mockReturnValue(of(true));
 
-    card['form'].setValue({ enabled: true, timeoutMinutes: '30', webSlicer: 'EVERYONE' });
+    card['form'].setValue({
+      enabled: true,
+      timeoutMinutes: '30',
+      webSlicer: 'EVERYONE',
+      saveGcode: true,
+    });
     card['save']();
 
     expect(settingsService.updateSlicing).toHaveBeenCalledWith({
       enabled: true,
       timeoutMinutes: 30,
       webSlicer: 'EVERYONE',
+      saveGcode: true,
     });
     expect(saved).toHaveBeenCalledWith(response);
     expect(card['notice']()).toBe('Slicing settings saved.');

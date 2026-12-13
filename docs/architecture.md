@@ -29,7 +29,7 @@ Packages under `com.beauver.printbridge`, one per domain:
 | `pricing` | The price estimate (#72): `PricingStrategy` with `SpoolmanPrices` (Spoolman price per gram × markup) and `PricePerHundredGrams`, chosen by `PricingService` from the settings |
 | `filamentchoice` | The Spoolman filaments chosen per colour of a plate (or whole item), which colours a file has (`FilamentSlots`) and the grams a request needs of each filament |
 | `webslicer` | The web slicer (#108): who may use it, the drafts of the Slicer page (`SlicerDraft`, hourly `DraftCleanup`), the editor scenes (`SceneEncoder`) slicing the editor's layout with its filament slots (#109/#110, `EditorSliceService`, results in memory) and sending it to a request (#111, `EditorSendService`) |
-| `slicing` | Server slicing: planner (which printer/nozzle/profiles), background worker. `result`: stored results, which are also the job queue. `PrioritySliceQueue`: in-memory jobs (the editor's, #109) served first. `client`: client for the slicer service |
+| `slicing` | Server slicing: planner (which printer/nozzle/profiles), background worker. `result`: stored results, which are also the job queue. `PrioritySliceQueue`: in-memory jobs (the editor's, #109) served first. `GcodeStorage`: saved G-code per plate next to the model file (#112). `client`: client for the slicer service (JSON, or a ZIP with G-code) |
 | `storage` | `FileStorage`: files on disk under `STORAGE_PATH` |
 | `common.error` | Domain exceptions and their HTTP mapping |
 | `common.validation` | Bean Validation constraints shared by DTOs: `@CurrencyCode` (ISO 4217, #75), `@MaxUtf8Bytes` (the password limit) |

@@ -3,6 +3,7 @@ package com.beauver.printbridge.webslicer;
 import com.beauver.printbridge.slicing.PrioritySlice;
 import com.beauver.printbridge.slicing.SlicePlan;
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 import com.beauver.printbridge.slicing.result.SliceStatus;
 import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceRequestDto;
@@ -19,7 +20,8 @@ import java.util.UUID;
 
 /**
  * One slice of the editor's arrangement (#109), kept in memory until someone asks for the result
- * (see {@link EditorSliceStore}). Its project file is removed once it has been sliced.
+ * (see {@link EditorSliceStore}). Its project file is removed once it has been sliced; its G-code
+ * (#112) when the store forgets it or a newer slice of the owner comes in.
  */
 public class EditorSlice implements PrioritySlice {
 
@@ -31,19 +33,22 @@ public class EditorSlice implements PrioritySlice {
     private final SlicePlan plan;
     private final Duration timeout;
     private final List<EditorPlateDto> plates;
+    private final boolean keepGcode;
     private SliceStatus status = SliceStatus.QUEUED;
     private boolean cancelled;
     private SliceResponse response;
     private String error;
     private Instant finishedAt;
+    private SlicedGcode gcode = SlicedGcode.none();
 
     /**
      * @param source  the file that was edited, so the slice is only sent with that file (#111)
      * @param request what was sliced: the settings, the layout and the filament slots (#110, #111)
-     * @param plates  the editor's plates that are sliced, in the order of the project's plates
+     * @param plates    the editor's plates that are sliced, in the order of the project's plates
+     * @param keepGcode whether the G-code is kept, so sending can save it (#112)
      */
     public EditorSlice(long ownerId, EditorSource source, EditorSliceRequestDto request, Path file, SlicePlan plan,
-                       Duration timeout, List<EditorPlateDto> plates) {
+                       Duration timeout, List<EditorPlateDto> plates, boolean keepGcode) {
         this.ownerId = ownerId;
         this.source = source;
         this.request = request;
@@ -51,6 +56,7 @@ public class EditorSlice implements PrioritySlice {
         this.plan = plan;
         this.timeout = timeout;
         this.plates = List.copyOf(plates);
+        this.keepGcode = keepGcode;
     }
 
     public String id() {
@@ -83,6 +89,11 @@ public class EditorSlice implements PrioritySlice {
 
     public synchronized SliceResponse response() {
         return response;
+    }
+
+    /** The G-code per plate while it is kept (#112); none when it wasn't kept or was discarded. */
+    public synchronized SlicedGcode gcode() {
+        return gcode;
     }
 
     public synchronized String error() {
@@ -118,13 +129,29 @@ public class EditorSlice implements PrioritySlice {
     }
 
     @Override
-    public void completed(SliceResponse sliced) {
+    public boolean keepGcode() {
+        return keepGcode;
+    }
+
+    @Override
+    public void completed(SliceResponse sliced, SlicedGcode slicedGcode) {
         synchronized (this) {
             status = SliceStatus.DONE;
             response = sliced;
+            gcode = slicedGcode;
             finishedAt = Instant.now();
         }
         deleteFile();
+    }
+
+    /** Deletes the kept G-code; the numbers stay. */
+    public void discardGcode() {
+        SlicedGcode discarded;
+        synchronized (this) {
+            discarded = gcode;
+            gcode = SlicedGcode.none();
+        }
+        discarded.delete();
     }
 
     @Override

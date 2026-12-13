@@ -29,6 +29,7 @@ import com.beauver.printbridge.settings.SpoolmanSettings;
 import com.beauver.printbridge.settings.UploadConfig;
 import com.beauver.printbridge.settings.UploadLimits;
 import com.beauver.printbridge.slicing.CustomResliceService;
+import com.beauver.printbridge.slicing.GcodeStorage;
 import com.beauver.printbridge.slicing.SlicingService;
 import com.beauver.printbridge.slicing.dto.ResliceOptionsDto;
 import com.beauver.printbridge.storage.FileStorage;
@@ -43,6 +44,7 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -65,6 +67,7 @@ public class PrintRequestService {
 
     static final String NOT_FOUND = "Print request not found";
     static final String FILE_NOT_FOUND = "File not found";
+    private static final String GCODE_CONTENT_TYPE = "text/x-gcode";
     private static final int MAX_FILENAME_LENGTH = 255;
 
     @Inject
@@ -93,6 +96,9 @@ public class PrintRequestService {
 
     @Inject
     SlicingService slicing;
+
+    @Inject
+    GcodeStorage gcodeStorage;
 
     @Inject
     SettingsService settings;
@@ -287,6 +293,7 @@ public class PrintRequestService {
         attach(request, upload, type, storagePath, old.quantity);
         String oldPath = old.storagePath;
         afterTransaction.onCommit(() -> storage.deleteFile(oldPath));
+        gcodeStorage.deleteAfterCommit(old.id, oldPath);
         return request;
     }
 
@@ -377,6 +384,7 @@ public class PrintRequestService {
         String storagePath = file.storagePath;
         if (storagePath != null) {
             afterTransaction.onCommit(() -> storage.deleteFile(storagePath));
+            gcodeStorage.deleteAfterCommit(file.id, storagePath);
         }
         return describe(request, caller.admin());
     }
@@ -504,7 +512,7 @@ public class PrintRequestService {
             linksText = linksText(links);
         }
         // The name is only used for the download, but keep slashes out of it anyway.
-        return new FileBundle(request.name.replaceAll("[\\\\/\\p{Cntrl}]", "_") + ".zip", files, linksText);
+        return new FileBundle(safeName(request.name) + ".zip", files, linksText);
     }
 
     /** One block per link: its name (or host) with the quantity, then the URL. */
@@ -827,6 +835,64 @@ public class PrintRequestService {
             throw new ResourceNotFoundException(FILE_NOT_FOUND);
         }
         return new StoredFile(pathOnDisk(file), file.originalFilename, file.fileType.contentType(), file.sizeBytes);
+    }
+
+    /** The saved G-code of one plate of a file (#112); 404 when it has none. */
+    @Transactional
+    public StoredFile gcodeFile(long requestId, long fileId, int plate, Caller caller) {
+        RequestFile file = storedFileOf(findVisible(requestId, caller), fileId);
+        Path path = slicing.findGcode(file.id, plate)
+                .orElseThrow(() -> new ResourceNotFoundException("This plate has no saved G-code"));
+        return gcodeOnDisk(path, gcodeName(file, plate));
+    }
+
+    /** Every saved plate G-code of a file, for one ZIP (#112); 404 when it has none. */
+    @Transactional
+    public FileBundle gcodeFiles(long requestId, long fileId, Caller caller) {
+        RequestFile file = storedFileOf(findVisible(requestId, caller), fileId);
+        List<StoredFile> plates = new ArrayList<>();
+        for (int plate : slicing.platesWithGcode(file.id)) {
+            slicing.findGcode(file.id, plate)
+                    .ifPresent(path -> plates.add(gcodeOnDisk(path, gcodeName(file, plate))));
+        }
+        if (plates.isEmpty()) {
+            throw new ResourceNotFoundException("This file has no saved G-code");
+        }
+        return new FileBundle(safeName(baseName(file.originalFilename)) + "-gcode.zip", plates, null);
+    }
+
+    private static RequestFile storedFileOf(PrintRequest request, long fileId) {
+        RequestFile file = fileOf(request, fileId);
+        if (file.isLink()) {
+            throw new ResourceNotFoundException(FILE_NOT_FOUND);
+        }
+        return file;
+    }
+
+    private static StoredFile gcodeOnDisk(Path path, String filename) {
+        try {
+            return new StoredFile(path, filename, GCODE_CONTENT_TYPE, Files.size(path));
+        } catch (IOException e) {
+            throw new ResourceNotFoundException("This plate has no saved G-code");
+        }
+    }
+
+    /** {@code part.3mf}, plate 2 → {@code part-plate-2.gcode}. */
+    static String gcodeName(RequestFile file, int plate) {
+        return safeName(baseName(file.originalFilename)) + "-plate-" + plate + ".gcode";
+    }
+
+    private static String baseName(String filename) {
+        int dot = filename.lastIndexOf('.');
+        if (dot <= 0) {
+            return filename;
+        }
+        return filename.substring(0, dot);
+    }
+
+    /** Download names only: keeps slashes and control characters out. */
+    private static String safeName(String name) {
+        return name.replaceAll("[\\\\/\\p{Cntrl}]", "_");
     }
 
     private Path pathOnDisk(RequestFile file) {

@@ -9,6 +9,7 @@ Endpoints:
   GET  /printers                        -> printer models with their nozzle sizes and bed size
   GET  /profiles?printer=..&nozzle=..   -> process and filament profiles for that printer + nozzle
   POST /slice?...                       -> body: the model file; slices plate by plate (see do_slice)
+                                           JSON, or with gcode=1 a ZIP of result.json and plate_N.gcode
 """
 
 import glob
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -226,6 +228,21 @@ def parse_plate_result(out_dir, plate, output=""):
     }
 
 
+def keep_gcode(out_dir, plate, gcode_dir):
+    """Moves a sliced plate's G-code to gcode_dir as plate_N.gcode."""
+    source = gcode_path(out_dir, plate)
+    if source:
+        shutil.move(source, os.path.join(gcode_dir, f"plate_{plate}.gcode"))
+
+
+def write_result_zip(path, result, gcode_dir):
+    """The answer with G-code: result.json (as without G-code) and plate_N.gcode per sliced plate."""
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("result.json", json.dumps(result))
+        for name in sorted(os.listdir(gcode_dir)):
+            archive.write(os.path.join(gcode_dir, name), name)
+
+
 def last_lines(output, count=5):
     if isinstance(output, bytes):
         output = output.decode("utf-8", errors="ignore")
@@ -285,7 +302,7 @@ class Slicer:
         self.runner = runner
         self.lock = threading.Lock()
 
-    def slice(self, model_path, params):
+    def slice(self, model_path, params, gcode_dir=None):
         """
         Parameters (query string):
           printer, nozzle      the printer model and nozzle size to slice for (required)
@@ -300,6 +317,9 @@ class Slicer:
           plates               comma-separated plate numbers (default 1)
           arrange=1            re-arrange the objects on the plate (another bed size, STL files)
           timeout              seconds for the whole file (default 600)
+          gcode=1              keep each sliced plate's G-code (read by the handler, see gcode_dir)
+
+        gcode_dir: where plate_N.gcode of each sliced plate goes; None throws the G-code away.
         """
         printer = params.get("printer", [""])[0]
         nozzle = number_param(params, "nozzle", minimum=0.05, maximum=5)
@@ -324,7 +344,8 @@ class Slicer:
                                                 filament, filament_slots, filament_colors)
                 if arrange:
                     options += ["--arrange", "1"]
-                results = self._slice_plates(work, model_path, plates, options, time.monotonic() + timeout)
+                results = self._slice_plates(work, model_path, plates, options, time.monotonic() + timeout,
+                                             gcode_dir)
                 return {"printer": printer, "nozzle": nozzle, "machine": machine, "plates": results}
         finally:
             self.lock.release()
@@ -357,7 +378,7 @@ class Slicer:
             options += ["--load-filaments", ";".join(paths)]
         return options
 
-    def _slice_plates(self, work, model_path, plates, options, deadline):
+    def _slice_plates(self, work, model_path, plates, options, deadline, gcode_dir):
         results = []
         for plate in plates:
             remaining = deadline - time.monotonic()
@@ -373,7 +394,10 @@ class Slicer:
             except subprocess.TimeoutExpired as error:
                 raise TimedOut() from error
             output = (completed.stdout or b"") + (completed.stderr or b"")
-            results.append(parse_plate_result(out_dir, plate, output))
+            result = parse_plate_result(out_dir, plate, output)
+            results.append(result)
+            if gcode_dir and "error" not in result:
+                keep_gcode(out_dir, plate, gcode_dir)
             shutil.rmtree(out_dir, ignore_errors=True)
         return results
 
@@ -503,7 +527,15 @@ class Handler(BaseHTTPRequestHandler):
                     file.write(chunk)
                     remaining -= len(chunk)
             try:
-                self.send_json(self.slicer.slice(model_path, params))
+                if params.get("gcode", ["0"])[0] == "1":
+                    gcode_dir = os.path.join(upload_dir, "gcode")
+                    os.makedirs(gcode_dir)
+                    result = self.slicer.slice(model_path, params, gcode_dir)
+                    zip_path = os.path.join(upload_dir, "result.zip")
+                    write_result_zip(zip_path, result, gcode_dir)
+                    self.send_file(zip_path, "application/zip")
+                else:
+                    self.send_json(self.slicer.slice(model_path, params))
             except BadRequest as error:
                 self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
             except Busy:
@@ -518,6 +550,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def send_file(self, path, content_type):
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(os.path.getsize(path)))
+        self.end_headers()
+        with open(path, "rb") as file:
+            shutil.copyfileobj(file, self.wfile)
 
     def log_message(self, format, *args):  # noqa: A002 - signature from BaseHTTPRequestHandler
         print(f"{self.address_string()} {format % args}", flush=True)

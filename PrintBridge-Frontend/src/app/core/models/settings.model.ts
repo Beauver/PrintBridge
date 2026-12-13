@@ -13,6 +13,8 @@ export interface SlicingSettings {
   enabled: boolean;
   timeoutMinutes: number;
   webSlicer: WebSlicerAccess;
+  /** Slices keep their G-code for the admin to download (#112). */
+  saveGcode: boolean;
 }
 
 /** A printer to add or change; nozzles and profiles may stay empty while slicing is off. */

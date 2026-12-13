@@ -94,6 +94,7 @@ public class SettingsService {
         settings.slicingEnabled = input.enabled();
         settings.slicingTimeoutMinutes = input.timeoutMinutes();
         settings.webSlicerAccess = input.webSlicer();
+        settings.slicingSaveGcode = input.saveGcode();
         repository.flush();
         if (wasEnabled != settings.slicingEnabled) {
             slicingToggled.fire(new SlicingToggled(settings.slicingEnabled));
@@ -272,7 +273,7 @@ public class SettingsService {
                 .findFirst()
                 .orElse(null);
         return new SlicingSettings(settings.slicingEnabled, Duration.ofMinutes(settings.slicingTimeoutMinutes), owned,
-                defaultPrinter, settings.webSlicerAccess);
+                defaultPrinter, settings.webSlicerAccess, settings.slicingSaveGcode);
     }
 
     private void apply(Printer printer, PrinterInputDto input, AppSettings settings) {

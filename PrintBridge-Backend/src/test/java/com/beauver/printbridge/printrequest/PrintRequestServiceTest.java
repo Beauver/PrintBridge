@@ -26,6 +26,7 @@ import com.beauver.printbridge.settings.UploadConfig;
 import com.beauver.printbridge.settings.UploadLimits;
 import com.beauver.printbridge.settings.SpoolmanSettings;
 import com.beauver.printbridge.slicing.CustomResliceService;
+import com.beauver.printbridge.slicing.GcodeStorage;
 import com.beauver.printbridge.slicing.SlicingService;
 import com.beauver.printbridge.storage.FileStorage;
 import com.beauver.printbridge.user.Role;
@@ -75,6 +76,8 @@ class PrintRequestServiceTest {
     @Mock
     SlicingService slicing;
     @Mock
+    GcodeStorage gcodeStorage;
+    @Mock
     SettingsService settings;
     @Mock
     CustomResliceService customReslice;
@@ -106,6 +109,7 @@ class PrintRequestServiceTest {
         service.mapper = new PrintRequestMapper();
         service.modelInfo = modelInfo;
         service.slicing = slicing;
+        service.gcodeStorage = gcodeStorage;
         service.validator = validator;
         service.storage = storage;
         service.afterTransaction = afterTransaction;
@@ -803,6 +807,8 @@ class PrintRequestServiceTest {
         verify(storage, never()).deleteFile(any());
         captured(true).run();
         verify(storage).deleteFile("4/abc.stl");
+        // Its saved G-code goes too (#112).
+        verify(gcodeStorage).deleteAfterCommit(104, "4/abc.stl");
     }
 
     @Test

@@ -17,6 +17,7 @@ import com.beauver.printbridge.settings.SettingsService;
 import com.beauver.printbridge.settings.SlicingSettings;
 import com.beauver.printbridge.settings.printer.PrinterSettings;
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 import com.beauver.printbridge.slicing.result.SliceResult;
 import com.beauver.printbridge.slicing.result.SliceResultRepository;
 import com.beauver.printbridge.slicing.result.SliceStatus;
@@ -26,6 +27,7 @@ import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 
 import java.nio.file.Files;
@@ -35,6 +37,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -70,6 +73,9 @@ public class SlicingService {
 
     @Inject
     SliceWorker worker;
+
+    @Inject
+    GcodeStorage gcodeStorage;
 
     /** Queues a new upload while server slicing is on. Runs inside the upload's transaction. */
     @Transactional(Transactional.TxType.MANDATORY)
@@ -199,7 +205,7 @@ public class SlicingService {
         Optional<CustomSlice> choice = result.choice();
         if (choice.isEmpty()) {
             SlicePlan plan = planner.plan(slicing, file.type(), source, plates, project);
-            return Optional.of(new SliceJob(file.id(), path, plan, slicing.timeout()));
+            return Optional.of(new SliceJob(file.id(), path, plan, slicing.timeout(), slicing.saveGcode()));
         }
         // The printer or its nozzle may have been removed since the admin chose them.
         String gone = missingChoice(choice.get(), slicing);
@@ -208,7 +214,7 @@ public class SlicingService {
             return Optional.empty();
         }
         SlicePlan plan = planner.planCustom(choice.get(), file.type(), source, plates, project);
-        return Optional.of(new SliceJob(file.id(), path, plan, slicing.timeout()));
+        return Optional.of(new SliceJob(file.id(), path, plan, slicing.timeout(), slicing.saveGcode()));
     }
 
     /** Why the chosen printer or nozzle can't be used any more; {@code null} when they still can. */
@@ -224,19 +230,32 @@ public class SlicingService {
         return null;
     }
 
-    /** Stores what the slicer returned. Ignored when the file was deleted in the meantime. */
+    /**
+     * Stores what the slicer returned, with the G-code it kept (#112). Ignored when the file was
+     * deleted in the meantime. The row is locked, so a file that is removed meanwhile waits until
+     * its G-code is on disk and then removes it too.
+     */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void complete(long fileId, SlicePlan plan, SliceResponse response) {
-        results.findByIdOptional(fileId).ifPresent(result -> fill(result, plan, response));
+    public void complete(long fileId, SlicePlan plan, SliceResponse response, SlicedGcode gcode) {
+        results.findByIdOptional(fileId, LockModeType.PESSIMISTIC_WRITE)
+                .ifPresent(result -> fill(result, plan, response, gcode));
     }
 
-    private static void fill(SliceResult result, SlicePlan plan, SliceResponse response) {
+    private void fill(SliceResult result, SlicePlan plan, SliceResponse response, SlicedGcode gcode) {
+        Set<Integer> saved = Set.of();
+        Optional<StoredModelFile> file = files.find(result.fileId);
+        if (file.isPresent()) {
+            saved = gcodeStorage.store(result.fileId, file.get().storagePath(), gcode);
+        }
+        Set<Integer> withGcode = saved;
         result.status = SliceStatus.DONE;
         result.printer = plan.printer();
         result.nozzle = plan.nozzle();
         result.madeForPrinter = plan.madeForPrinter();
         result.madeForNozzle = plan.madeForNozzle();
-        result.plates = response.plates().stream().map(SlicingService::toPlate).toList();
+        result.plates = response.plates().stream()
+                .map(plate -> toPlate(plate, withGcode.contains(plate.index())))
+                .toList();
         result.error = null;
         result.finishedAt = Instant.now();
     }
@@ -244,13 +263,48 @@ public class SlicingService {
     /**
      * Stores a slice that was made before the file existed (#111: the web slicer's slice of the
      * project it sends) as the file's result, with the choice it was sliced with, instead of
-     * queueing the file.
+     * queueing the file. Its G-code is kept while Save G-code is on (#112); it is copied, the
+     * caller still deletes its own.
      */
     @Transactional(Transactional.TxType.MANDATORY)
-    public void storeSliced(long fileId, SlicePlan plan, SliceResponse response) {
+    public void storeSliced(long fileId, SlicePlan plan, SliceResponse response, SlicedGcode gcode) {
         SliceResult result = queue(fileId, new CustomSlice(plan.printer(), plan.nozzle(), plan.process(),
                 plan.filament()), false);
-        fill(result, plan, response);
+        SlicedGcode kept = SlicedGcode.none();
+        if (settings.getSlicing().saveGcode()) {
+            kept = gcode;
+        }
+        fill(result, plan, response, kept);
+    }
+
+    /** The saved G-code of one plate of a file (#112); empty when there is none. */
+    public Optional<Path> findGcode(long fileId, int plate) {
+        Optional<SliceResult> result = results.findByIdOptional(fileId);
+        Optional<StoredModelFile> file = files.find(fileId);
+        if (result.isEmpty() || file.isEmpty() || !hasGcode(result.get(), plate)) {
+            return Optional.empty();
+        }
+        return gcodeStorage.find(fileId, file.get().storagePath(), plate);
+    }
+
+    /** The plates of a file with saved G-code (#112), in order. */
+    public List<Integer> platesWithGcode(long fileId) {
+        Optional<SliceResult> result = results.findByIdOptional(fileId);
+        if (result.isEmpty() || result.get().status != SliceStatus.DONE || result.get().plates == null) {
+            return List.of();
+        }
+        return result.get().plates.stream()
+                .filter(SlicedPlate::gcodeSaved)
+                .map(SlicedPlate::index)
+                .sorted()
+                .toList();
+    }
+
+    private static boolean hasGcode(SliceResult result, int plate) {
+        if (result.status != SliceStatus.DONE || result.plates == null) {
+            return false;
+        }
+        return result.plates.stream().anyMatch(sliced -> sliced.index() == plate && sliced.gcodeSaved());
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
@@ -267,6 +321,8 @@ public class SlicingService {
         if (result == null) {
             result = new SliceResult();
             result.fileId = fileId;
+        } else {
+            dropGcode(result);
         }
         result.custom = choice != null;
         result.chosenPrinter = null;
@@ -295,6 +351,14 @@ public class SlicingService {
         return result;
     }
 
+    /** A new slice replaces the old G-code; it leaves the disk once the queueing commits. */
+    private void dropGcode(SliceResult result) {
+        if (result.plates == null || result.plates.stream().noneMatch(SlicedPlate::gcodeSaved)) {
+            return;
+        }
+        files.find(result.fileId).ifPresent(file -> gcodeStorage.deleteAfterCommit(file.id(), file.storagePath()));
+    }
+
     private static void markFailed(SliceResult result, String message) {
         Log.warnf("Slicing file %d failed: %s", result.fileId, message);
         result.status = SliceStatus.FAILED;
@@ -303,14 +367,15 @@ public class SlicingService {
         result.finishedAt = Instant.now();
     }
 
-    private static SlicedPlate toPlate(SliceResponse.Plate plate) {
+    private static SlicedPlate toPlate(SliceResponse.Plate plate, boolean gcodeSaved) {
         List<FilamentUsage> filaments = List.of();
         if (plate.filaments() != null) {
             filaments = plate.filaments().stream()
                     .map(filament -> FilamentUsage.cleaned(filament.type(), filament.color(), filament.grams()))
                     .toList();
         }
-        return new SlicedPlate(plate.index(), plate.grams(), plate.seconds(), filaments, truncate(plate.error()));
+        return new SlicedPlate(plate.index(), plate.grams(), plate.seconds(), filaments, truncate(plate.error()),
+                gcodeSaved && plate.error() == null);
     }
 
     private static String truncate(String message) {

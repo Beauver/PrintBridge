@@ -127,7 +127,8 @@ public class EditorSendService {
         Optional<EditorSlice> slice = project.slice();
         return fileId -> {
             if (slice.isPresent()) {
-                transactions.run(() -> slicing.storeSliced(fileId, slice.get().plan(), slice.get().response()));
+                EditorSlice sliced = slice.get();
+                transactions.run(() -> slicing.storeSliced(fileId, sliced.plan(), sliced.response(), sliced.gcode()));
             } else {
                 transactions.run(() -> slicing.enqueueIfEnabled(fileId));
             }

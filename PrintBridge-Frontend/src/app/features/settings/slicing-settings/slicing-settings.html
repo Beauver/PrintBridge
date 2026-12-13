@@ -80,6 +80,23 @@
         Who may open models in the Slicer to place, rotate and scale them. Needs server slicing on.
       </div>
     </div>
+    <div class="col-sm-6">
+      <div class="form-check form-switch mt-sm-4">
+        <input
+          id="slicing-save-gcode"
+          class="form-check-input"
+          type="checkbox"
+          role="switch"
+          formControlName="saveGcode"
+          data-cy="slicing-save-gcode"
+        />
+        <label class="form-check-label" for="slicing-save-gcode">Save G-code</label>
+      </div>
+      <div class="form-text">
+        Keeps the G-code of every plate that is sliced from now on, so you can download it on the
+        request. Takes disk space; re-slicing or removing a file deletes its G-code.
+      </div>
+    </div>
   </div>
 
   <div class="mt-3">

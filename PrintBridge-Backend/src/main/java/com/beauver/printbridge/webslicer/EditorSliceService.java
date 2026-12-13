@@ -215,7 +215,7 @@ public class EditorSliceService {
                 printer.model(), nozzle, projectPrinter, process, filament, request.slots().size(),
                 processOverrides, false, null, null, profileColors);
         EditorSlice slice = new EditorSlice(caller.id(), source, request, file, plan, slicingSettings.timeout(),
-                arrangement.plates());
+                arrangement.plates(), slicingSettings.saveGcode());
         store.add(slice);
         queue.add(slice);
         return toDto(slice);
@@ -522,7 +522,7 @@ public class EditorSliceService {
         List<PlateDto> plateInfo = plates.stream()
                 .filter(plate -> plate.grams() != null)
                 .map(plate -> new PlateDto(plate.index(), plate.name(), null, null, null, plate.grams(), false,
-                        plate.printSeconds(), null, filamentsOf(plate), null))
+                        plate.printSeconds(), null, filamentsOf(plate), null, false))
                 .toList();
         return new ModelInfoDto(ModelInfoStatus.ANALYZED, ModelSource.BAMBU, null, grams, WeightKind.EXACT,
                 printSeconds, null, null, plateInfo, null);

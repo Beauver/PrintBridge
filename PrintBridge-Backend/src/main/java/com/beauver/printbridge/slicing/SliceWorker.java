@@ -1,7 +1,9 @@
 package com.beauver.printbridge.slicing;
 
 import com.beauver.printbridge.modelfile.FilePlatesChanged;
+import com.beauver.printbridge.slicing.client.GcodeSlice;
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 import com.beauver.printbridge.slicing.client.SlicerClient;
 import com.beauver.printbridge.slicing.client.SlicerException;
 import io.quarkus.logging.Log;
@@ -86,7 +88,12 @@ public class SliceWorker {
 
     private void run(PrioritySlice slice) {
         try {
-            slice.completed(client.slice(slice.file(), slice.plan(), slice.timeout()));
+            if (slice.keepGcode()) {
+                GcodeSlice sliced = client.sliceWithGcode(slice.file(), slice.plan(), slice.timeout());
+                slice.completed(sliced.response(), sliced.gcode());
+            } else {
+                slice.completed(client.slice(slice.file(), slice.plan(), slice.timeout()), SlicedGcode.none());
+            }
         } catch (SlicerException e) {
             slice.failed(e.getMessage());
         } catch (RuntimeException e) {
@@ -97,8 +104,17 @@ public class SliceWorker {
 
     private void run(SliceJob job) {
         try {
-            SliceResponse response = client.slice(job.file(), job.plan(), job.timeout());
-            service.complete(job.fileId(), job.plan(), response);
+            if (job.keepGcode()) {
+                GcodeSlice sliced = client.sliceWithGcode(job.file(), job.plan(), job.timeout());
+                try {
+                    service.complete(job.fileId(), job.plan(), sliced.response(), sliced.gcode());
+                } finally {
+                    sliced.gcode().delete();
+                }
+            } else {
+                SliceResponse response = client.slice(job.file(), job.plan(), job.timeout());
+                service.complete(job.fileId(), job.plan(), response, SlicedGcode.none());
+            }
             platesChanged.fire(new FilePlatesChanged(job.fileId()));
         } catch (SlicerException e) {
             service.fail(job.fileId(), e.getMessage());

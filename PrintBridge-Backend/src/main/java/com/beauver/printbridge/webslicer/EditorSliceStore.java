@@ -18,12 +18,20 @@ public class EditorSliceStore {
     private final Map<String, EditorSlice> slices = new ConcurrentHashMap<>();
     private final Map<Long, EditorSlice> latestByOwner = new ConcurrentHashMap<>();
 
-    /** Adds a slice and drops the owner's waiting one, if any. */
+    /**
+     * Adds a slice and drops the owner's waiting one, if any. The G-code of the owner's previous
+     * slice is deleted (#112): only the newest slice is sent with a project.
+     */
     public void add(EditorSlice slice) {
         slices.put(slice.id(), slice);
         EditorSlice previous = latestByOwner.put(slice.ownerId(), slice);
-        if (previous != null && previous.cancelIfWaiting()) {
+        if (previous == null) {
+            return;
+        }
+        if (previous.cancelIfWaiting()) {
             slices.remove(previous.id());
+        } else {
+            previous.discardGcode();
         }
     }
 
@@ -39,6 +47,7 @@ public class EditorSliceStore {
             if (finishedAt != null && finishedAt.isBefore(moment)) {
                 slices.remove(slice.id());
                 latestByOwner.remove(slice.ownerId(), slice);
+                slice.discardGcode();
                 removed++;
             }
         }

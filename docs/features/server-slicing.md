@@ -23,6 +23,7 @@ The page has one tab per card (#11): *Printers*, *Slicing*, *Uploads*, [*Spoolma
 - **Slice uploads on the server:** on/off. Switching it on needs at least one printer, and nozzles and profiles for every printer.
 - **Timeout per file:** whole minutes, 1–60 (default 10). Covers all plates of a file; also passed to OrcaSlicer as its per-plate limit.
 - **Web slicer:** *Off* (default), *Admins only* or *Admins and users*: who may open models in the [web slicer](web-slicer.md) (#108). Needs server slicing on; while slicing is off the web slicer is unavailable whatever this says.
+- **Save G-code** (#112): off by default. See [Saved G-code](#saved-g-code).
 
 ## What gets sliced, and how
 
@@ -76,6 +77,15 @@ Issue: #21. The admin can re-slice one file with chosen settings, to see what a 
 - **On the card:** the *Sliced for* row adds the profiles: "Bambu Lab P1S · 0.2 mm nozzle · 0.12mm Fine @BBL P1S · Bambu PLA Basic", or "project's settings" / "project's filaments". The *Made for* row appears when a project was sliced on another printer or nozzle than its own (custom or automatic). The requester sees the same rows. The result stays until the file is re-sliced again.
 - Only that file is re-sliced, not the rest of the request.
 
+## Saved G-code
+
+Issue #112. With **Save G-code** on, slices keep their G-code so the admin can print a file later without slicing it again.
+
+- **What is kept:** every plate OrcaSlicer sliced, of every server slice that starts while the setting is on (new uploads, *Re-slice with…*), and of a [web slicer](web-slicer.md#send-to-printbridge) slice that comes along when sending, if the setting is on when the slice starts and when it is sent. Plates OrcaSlicer refused have none. Switching the setting off keeps what was saved; switching it on doesn't slice existing files again (use *Re-slice with…*).
+- **Model card (admin):** a download icon next to each plate in the plate table, and **Download G-code (ZIP)** under it with every plate; an STL or plain 3MF gets one **Download G-code** button. Files are named `part-plate-1.gcode` and `part-gcode.zip` after the file. Requesters see nothing and get `403` from the endpoints.
+- **Cleanup:** re-slicing a file deletes its G-code when it is queued; removing or replacing the file, deleting the request or the user deletes it too. Web slicer slices keep theirs for an hour at most, and only the newest slice per user.
+- **Disk:** a plate's G-code is often 1–50 MB. It is stored next to the model file as `<request>/gcode/<file id>/plate_N.gcode` and isn't counted in the upload limits.
+
 ## Slicer service
 
 See [PrintBridge-Slicer/README.md](../../PrintBridge-Slicer/README.md): OrcaSlicer's command line behind a small HTTP API, about 1.6 GB, x86_64 only.
@@ -89,10 +99,10 @@ Measured on the four sample projects and an STL: 1–5 s per file, peak memory 0
 
 ## Data
 
-- `app_settings`: `slicing_enabled`, `slicing_timeout_minutes` (V5), `default_printer_id` (V6), `web_slicer_access` (V20, #108). The upload limits (V8) are described in [print requests](print-requests.md#upload-settings-adminsettings).
+- `app_settings`: `slicing_enabled`, `slicing_timeout_minutes` (V5), `default_printer_id` (V6), `web_slicer_access` (V20, #108), `slicing_save_gcode` (V21, #112). The upload limits (V8) are described in [print requests](print-requests.md#upload-settings-adminsettings).
 - `printers` (V6): `model` (unique, case-insensitive), `build_plate_x/y/z`, `owned_nozzles` (`NUMERIC(4,2)[]`, mm), `default_nozzle`, `process`, `filament`. V6 moved the single printer of V4/V5 (when its build plate was set) into this table as the default.
-- `slice_results` (V5, printer columns V6, custom choice V11: `custom`, `chosen_printer`, `chosen_nozzle`, `chosen_process`, `chosen_filament`; a `NULL` profile with `custom` means the project's own): one row per file (`ON DELETE CASCADE`): `status` (`QUEUED`, `RUNNING`, `DONE`, `FAILED`), `printer`, `nozzle`, `made_for_printer`, `made_for_nozzle`, `plates` (JSONB per plate: grams, seconds, filaments or OrcaSlicer's refusal), `error`, `queued_at`, `finished_at`. Only the numbers are kept; the G-code is thrown away.
+- `slice_results` (V5, printer columns V6, custom choice V11: `custom`, `chosen_printer`, `chosen_nozzle`, `chosen_process`, `chosen_filament`; a `NULL` profile with `custom` means the project's own): one row per file (`ON DELETE CASCADE`): `status` (`QUEUED`, `RUNNING`, `DONE`, `FAILED`), `printer`, `nozzle`, `made_for_printer`, `made_for_nozzle`, `plates` (JSONB per plate: grams, seconds, filaments or OrcaSlicer's refusal, and `gcodeSaved`, #112), `error`, `queued_at`, `finished_at`. The G-code itself is a file in storage (see [Saved G-code](#saved-g-code)); without *Save G-code* it is thrown away.
 
 ## Not included
 
-Keeping or downloading the sliced file, uploading your own profiles, slicing a file for every printer, picking the printer per request, prices ([pricing](pricing.md), #72), 3D preview (#13).
+Sending G-code to a printer, a G-code preview, requesters downloading G-code, uploading your own profiles, slicing a file for every printer, picking the printer per request, prices ([pricing](pricing.md), #72), 3D preview (#13).

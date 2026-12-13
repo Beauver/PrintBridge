@@ -27,7 +27,7 @@ public class SettingsMapper {
                              SpoolmanSettings spoolman) {
         List<PrinterDto> owned = printers.stream().map(this::toDto).toList();
         return new SettingsDto(new SlicingSettingsDto(settings.slicingEnabled, settings.slicingTimeoutMinutes,
-                        settings.webSlicerAccess),
+                        settings.webSlicerAccess, settings.slicingSaveGcode),
                 settings.defaultPrinterId, owned,
                 new UploadLimitsDto(uploads.maxFiles(), uploads.maxFileSizeMb(), uploads.ceilingMb()),
                 new SpoolmanSettingsDto(settings.spoolmanEnabled, settings.spoolmanColorSelection,

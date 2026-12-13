@@ -208,8 +208,15 @@ class SettingsResourceTest {
         noWebSlicer.remove("webSlicer");
         put("slicing", noWebSlicer).statusCode(400);
 
-        put("slicing", Map.of("enabled", false, "timeoutMinutes", 60, "webSlicer", "OFF")).statusCode(200)
-                .body("slicing.timeoutMinutes", is(60));
+        Map<String, Object> noSaveGcode = TestData.slicingSettings(false);
+        noSaveGcode.remove("saveGcode");
+        put("slicing", noSaveGcode).statusCode(400);
+
+        put("slicing", Map.of("enabled", false, "timeoutMinutes", 60, "webSlicer", "OFF", "saveGcode", true))
+                .statusCode(200)
+                .body("slicing.timeoutMinutes", is(60))
+                .body("slicing.saveGcode", is(true));
+        assertTrue(settings.getSlicing().saveGcode());
     }
 
     @Test

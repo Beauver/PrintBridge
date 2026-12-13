@@ -27,6 +27,10 @@ public class AppSettings extends PanacheEntityBase {
     @Column(name = "web_slicer_access", nullable = false, length = 16)
     public WebSlicerAccess webSlicerAccess = WebSlicerAccess.OFF;
 
+    /** Whether slices keep their G-code for the admin to download (#112). */
+    @Column(name = "slicing_save_gcode", nullable = false)
+    public boolean slicingSaveGcode;
+
     /** Used for STL files and projects made for a printer that isn't owned; {@code null} without printers. */
     @Column(name = "default_printer_id")
     public Long defaultPrinterId;

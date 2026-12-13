@@ -127,6 +127,18 @@ describe('PrintRequestsService', () => {
     req.flush(new Blob(['x']));
   });
 
+  it('downloads saved G-code as blobs', () => {
+    service.downloadGcode(4, 7, 2).subscribe();
+    const plate = http.expectOne({ method: 'GET', url: '/api/requests/4/files/7/gcode/2' });
+    expect(plate.request.responseType).toBe('blob');
+    plate.flush(new Blob(['G1']));
+
+    service.downloadAllGcode(4, 7).subscribe();
+    const zip = http.expectOne({ method: 'GET', url: '/api/requests/4/files/7/gcode.zip' });
+    expect(zip.request.responseType).toBe('blob');
+    zip.flush(new Blob(['PK']));
+  });
+
   it('uploads as multipart and reports progress then the created request', () => {
     const file = new File(['solid'], 'cube.stl');
     const events: UploadEvent[] = [];

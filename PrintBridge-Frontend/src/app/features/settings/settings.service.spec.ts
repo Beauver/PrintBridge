@@ -24,7 +24,12 @@ describe('SettingsService', () => {
     service.get().subscribe();
     http.expectOne({ method: 'GET', url: '/api/settings' }).flush({});
 
-    const slicing: SlicingSettings = { enabled: true, timeoutMinutes: 10, webSlicer: 'EVERYONE' };
+    const slicing: SlicingSettings = {
+      enabled: true,
+      timeoutMinutes: 10,
+      webSlicer: 'EVERYONE',
+      saveGcode: false,
+    };
     service.updateSlicing(slicing).subscribe();
     const update = http.expectOne({ method: 'PUT', url: '/api/settings/slicing' });
     expect(update.request.body).toEqual(slicing);

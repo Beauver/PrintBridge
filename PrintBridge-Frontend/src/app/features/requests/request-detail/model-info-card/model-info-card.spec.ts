@@ -104,6 +104,37 @@ describe('ModelInfoCard', () => {
     return createFixture(info, isAdmin).componentInstance;
   }
 
+  describe('G-code (#112)', () => {
+    const WITH_GCODE: ModelInfo = {
+      ...BAMBU,
+      plates: [{ ...BAMBU.plates[0], gcodeSaved: true }, BAMBU.plates[1], BAMBU.plates[2]],
+    };
+
+    it('lets the admin download the plates that have G-code', () => {
+      const card = create(WITH_GCODE, true);
+      const plates = vi.fn();
+      const all = vi.fn();
+      card.gcodeDownload.subscribe(plates);
+      card.allGcodeDownload.subscribe(all);
+
+      expect(
+        card['gcodePlates']().map((candidate) => {
+          return candidate.index;
+        }),
+      ).toEqual([1]);
+      card['downloadGcode'](WITH_GCODE.plates[0]);
+      card['downloadAllGcode']();
+
+      expect(plates).toHaveBeenCalledWith(1);
+      expect(all).toHaveBeenCalled();
+    });
+
+    it('offers nothing to others or without G-code', () => {
+      expect(create(WITH_GCODE)['gcodePlates']()).toEqual([]);
+      expect(create(BAMBU, true)['gcodePlates']()).toEqual([]);
+    });
+  });
+
   it('shows size, volume and the estimate for an STL', () => {
     const card = create(STL_INFO);
 

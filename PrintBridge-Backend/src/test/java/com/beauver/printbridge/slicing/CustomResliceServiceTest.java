@@ -99,7 +99,7 @@ class CustomResliceServiceTest {
     @Test
     void aNozzleThatIsNoLongerOwnedFailsTheJob() {
         SlicingSettings settings =
-                new SlicingSettings(true, Duration.ofMinutes(10), PRINTERS, P1S, WebSlicerAccess.OFF);
+                new SlicingSettings(true, Duration.ofMinutes(10), PRINTERS, P1S, WebSlicerAccess.OFF, false);
         assertNull(SlicingService.missingChoice(new CustomSlice("Bambu Lab A1", NOZZLE_04, null, null), settings));
         assertEquals("The chosen 0.2 mm nozzle isn't owned on Bambu Lab A1 any more",
                 SlicingService.missingChoice(new CustomSlice("Bambu Lab A1", NOZZLE_02, null, null), settings));

@@ -164,6 +164,7 @@ export const STL_INFO: ModelInfo = {
       fits: null,
       filaments: [],
       sliceError: null,
+      gcodeSaved: false,
     },
   ],
   slicing: NO_SLICING,
@@ -171,7 +172,7 @@ export const STL_INFO: ModelInfo = {
 
 /** No printers, slicing off. */
 export const NO_SETTINGS: Settings = {
-  slicing: { enabled: false, timeoutMinutes: 10, webSlicer: 'OFF' },
+  slicing: { enabled: false, timeoutMinutes: 10, webSlicer: 'OFF', saveGcode: false },
   defaultPrinterId: null,
   printers: [],
   uploads: { maxFiles: 10, maxFileSizeMb: 100, ceilingMb: 100 },

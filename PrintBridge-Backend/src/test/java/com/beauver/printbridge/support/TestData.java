@@ -150,6 +150,7 @@ public class TestData {
         slicing.put("enabled", enabled);
         slicing.put("timeoutMinutes", 5);
         slicing.put("webSlicer", "OFF");
+        slicing.put("saveGcode", false);
         return slicing;
     }
 

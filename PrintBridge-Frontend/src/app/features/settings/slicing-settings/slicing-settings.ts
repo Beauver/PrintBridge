@@ -48,6 +48,7 @@ export class SlicingSettingsCard implements OnInit {
       ],
     ],
     webSlicer: ['OFF' as WebSlicerAccess],
+    saveGcode: [false],
   });
   protected readonly webSlicerOptions = WEB_SLICER_OPTIONS;
   protected readonly saving = signal(false);
@@ -83,6 +84,7 @@ export class SlicingSettingsCard implements OnInit {
       enabled: settings.enabled,
       timeoutMinutes: String(settings.timeoutMinutes),
       webSlicer: settings.webSlicer,
+      saveGcode: settings.saveGcode,
     });
   }
 
@@ -103,6 +105,7 @@ export class SlicingSettingsCard implements OnInit {
         enabled: value.enabled,
         timeoutMinutes: Number(value.timeoutMinutes),
         webSlicer: value.webSlicer,
+        saveGcode: value.saveGcode,
       })
       .subscribe({
         next: (settings) => {
