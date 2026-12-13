@@ -14,6 +14,14 @@ export interface CanvasObject {
   colors: (string | null)[];
 }
 
+/** Sliced toolpaths as the canvas draws them (#113): line segments with a colour per end. */
+export interface ToolpathView {
+  /** Start and end (x, y, z) per segment, in bed millimetres. */
+  positions: Float32Array;
+  /** r, g, b (0–1) per segment end. */
+  colors: Float32Array;
+}
+
 /** What the canvas tells the editor page. */
 export interface EditorCanvasEvents {
   /** An object was clicked (or nothing: null). */
@@ -42,6 +50,13 @@ export interface EditorCanvasHandle {
   setBed(bed: PreviewBed | null): void;
   /** Whether clicking picks a face to lay flat instead of selecting. */
   setLayFlatMode(on: boolean): void;
+  /**
+   * Shows sliced toolpaths instead of the objects, which can't be picked meanwhile (#113);
+   * null shows the objects again.
+   */
+  showToolpaths(toolpaths: ToolpathView | null): void;
+  /** Draws only the first `segments` toolpath segments: the layers up to the chosen one. */
+  setToolpathRange(segments: number): void;
   dispose(): void;
 }
 

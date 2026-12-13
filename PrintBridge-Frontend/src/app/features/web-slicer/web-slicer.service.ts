@@ -81,6 +81,13 @@ export class WebSlicerService {
     return this.http.get<EditorSlice>(`/api/web-slicer/slices/${id}`);
   }
 
+  /** The G-code of one of the editor's plates of a finished slice, for the preview (#113). */
+  getPlateGcode(sliceId: string, plate: number): Observable<string> {
+    return this.http.get(`/api/web-slicer/slices/${sliceId}/plates/${plate}/gcode`, {
+      responseType: 'text',
+    });
+  }
+
   /** Sends a draft's project as a new request (#111); the draft is closed. */
   sendDraft(draftId: number, request: SendDraftRequest): Observable<PrintRequest> {
     return this.http.post<PrintRequest>(`/api/web-slicer/drafts/${draftId}/send`, request);

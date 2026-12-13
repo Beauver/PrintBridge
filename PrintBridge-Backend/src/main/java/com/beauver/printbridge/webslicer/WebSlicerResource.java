@@ -29,11 +29,14 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.StreamingOutput;
 import org.jboss.resteasy.reactive.RestForm;
 import org.jboss.resteasy.reactive.multipart.FileUpload;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.util.List;
+import java.util.zip.GZIPOutputStream;
 
 /**
  * The web slicer (#108): whether the caller may use it, the drafts of the Slicer page, and the
@@ -196,6 +199,26 @@ public class WebSlicerResource {
     @Produces(MediaType.APPLICATION_JSON)
     public EditorSliceDto getSlice(@PathParam("sliceId") String sliceId) {
         return slices.getSlice(sliceId, currentUser.caller());
+    }
+
+    /**
+     * The G-code of one of the editor's plates of the caller's slice, for the preview (#113).
+     * Gzipped on the fly: G-code shrinks to a fifth.
+     */
+    @GET
+    @Path("/slices/{sliceId}/plates/{plate}/gcode")
+    @Produces({"text/x-gcode", MediaType.APPLICATION_JSON})
+    public Response getPlateGcode(@PathParam("sliceId") String sliceId, @PathParam("plate") int plate) {
+        java.nio.file.Path gcode = slices.getPlateGcode(sliceId, plate, currentUser.caller());
+        StreamingOutput body = output -> {
+            try (GZIPOutputStream gzip = new GZIPOutputStream(output)) {
+                Files.copy(gcode, gzip);
+            }
+        };
+        return Response.ok(body, "text/x-gcode")
+                .header("Content-Encoding", "gzip")
+                .header("Cache-Control", "private, no-store")
+                .build();
     }
 
     private static Response accepted(EditorSliceDto slice) {

@@ -83,7 +83,8 @@ Issue #112. With **Save G-code** on, slices keep their G-code so the admin can p
 
 - **What is kept:** every plate OrcaSlicer sliced, of every server slice that starts while the setting is on (new uploads, *Re-slice with…*), and of a [web slicer](web-slicer.md#send-to-printbridge) slice that comes along when sending, if the setting is on when the slice starts and when it is sent. Plates OrcaSlicer refused have none. Switching the setting off keeps what was saved; switching it on doesn't slice existing files again (use *Re-slice with…*).
 - **Model card (admin):** a download icon next to each plate in the plate table, and **Download G-code (ZIP)** under it with every plate; an STL or plain 3MF gets one **Download G-code** button. Files are named `part-plate-1.gcode` and `part-gcode.zip` after the file. Requesters see nothing and get `403` from the endpoints.
-- **Cleanup:** re-slicing a file deletes its G-code when it is queued; removing or replacing the file, deleting the request or the user deletes it too. Web slicer slices keep theirs for an hour at most, and only the newest slice per user.
+- **Cleanup:** re-slicing a file deletes its G-code when it is queued; removing or replacing the file, deleting the request or the user deletes it too. Web slicer slices keep theirs (for the [preview](web-slicer.md#g-code-preview), #113) for an hour at most, and only the newest slice per user.
+- **Outdated slicer service:** a slicer service from before #112 answers without G-code; the numbers are used, nothing is saved or previewed, and the backend logs a warning. Rebuild the slicer image to get G-code.
 - **Disk:** a plate's G-code is often 1–50 MB. It is stored next to the model file as `<request>/gcode/<file id>/plate_N.gcode` and isn't counted in the upload limits.
 
 ## Slicer service

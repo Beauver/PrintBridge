@@ -123,6 +123,7 @@
           <button
             type="button"
             class="btn btn-sm btn-outline-secondary"
+            [disabled]="previewing()"
             (click)="arrangePlate()"
             data-cy="editor-arrange"
           >
@@ -134,6 +135,7 @@
             [class.btn-outline-secondary]="!layFlatMode()"
             [class.btn-secondary]="layFlatMode()"
             [attr.aria-pressed]="layFlatMode()"
+            [disabled]="previewing()"
             (click)="toggleLayFlat()"
             data-cy="editor-lay-flat"
           >
@@ -142,12 +144,29 @@
           <button
             type="button"
             class="btn btn-sm btn-outline-secondary"
-            [disabled]="!selected()"
+            [disabled]="!selected() || previewing()"
             (click)="reset()"
             data-cy="editor-reset"
           >
             Reset object
           </button>
+          @if (previewAvailable()) {
+            <button
+              type="button"
+              class="btn btn-sm"
+              [class.btn-outline-secondary]="!previewing()"
+              [class.btn-secondary]="previewing()"
+              [attr.aria-pressed]="previewing()"
+              (click)="togglePreview()"
+              data-cy="editor-preview-gcode"
+            >
+              @if (previewing()) {
+                Back to model
+              } @else {
+                Preview G-code
+              }
+            </button>
+          }
           @if (canSend()) {
             <button
               type="button"
@@ -378,10 +397,34 @@
             class="editor-canvas border rounded position-relative"
             data-cy="editor-canvas"
           ></div>
-          <div class="form-text">
-            Click an object to select it · drag its arrows to move it · drag to rotate the view ·
-            scroll to zoom · right-drag to pan
-          </div>
+          @if (previewing()) {
+            @if (previewLoading()) {
+              <p class="small text-body-secondary mt-1 mb-0" data-cy="editor-preview-loading">
+                Loading the G-code…
+              </p>
+            }
+            @if (previewError(); as message) {
+              <p class="small text-warning-emphasis mt-1 mb-0" data-cy="editor-preview-error">
+                {{ message }}
+              </p>
+            }
+            @if (toolpaths()) {
+              <app-toolpath-controls
+                [layerCount]="layerCount()"
+                [layer]="previewLayer()"
+                [layerLabel]="layerLabel()"
+                [coloring]="coloring()"
+                [legend]="legend()"
+                (layerChange)="setPreviewLayer($event)"
+                (coloringChange)="setColoring($event)"
+              />
+            }
+          } @else {
+            <div class="form-text">
+              Click an object to select it · drag its arrows to move it · drag to rotate the view ·
+              scroll to zoom · right-drag to pan
+            </div>
+          }
           @if (layFlatMode()) {
             <p class="small fw-semibold mt-1 mb-0" data-cy="editor-lay-flat-hint">
               Click a face of an object to put it on the bed.

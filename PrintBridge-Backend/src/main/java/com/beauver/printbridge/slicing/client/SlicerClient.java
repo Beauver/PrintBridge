@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.io.FileNotFoundException;
@@ -114,6 +115,13 @@ public class SlicerClient {
             if (response.statusCode() != 200) {
                 throw new SlicerException(errorMessage(response.statusCode(), Files.readString(zip)));
             }
+            if (isJson(response)) {
+                // A slicer service from before #112 ignores gcode=1: the numbers without G-code.
+                Log.warn("The slicer service sends no G-code; update it to save or preview G-code");
+                SliceResponse numbers = objectMapper.readValue(Files.readString(zip), SliceResponse.class);
+                deleteDirectory(directory);
+                return new GcodeSlice(numbers, SlicedGcode.none());
+            }
             GcodeSlice sliced = unpack(zip, directory);
             Files.deleteIfExists(zip);
             return sliced;
@@ -124,6 +132,12 @@ public class SlicerClient {
             deleteDirectory(directory);
             throw e;
         }
+    }
+
+    private static boolean isJson(HttpResponse<?> response) {
+        return response.headers().firstValue("Content-Type")
+                .filter(type -> type.startsWith(MediaType.APPLICATION_JSON))
+                .isPresent();
     }
 
     private GcodeSlice unpack(Path zip, Path directory) throws IOException {

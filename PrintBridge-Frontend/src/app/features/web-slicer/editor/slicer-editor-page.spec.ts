@@ -4,7 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { signal } from '@angular/core';
 import { AuthService } from '../../../core/auth/auth.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Vector3 } from 'three';
 import {
   CUBE_DRAFT,
@@ -31,6 +31,7 @@ describe('SlicerEditorPage', () => {
     getProcessOverrides: vi.fn(),
     slice: vi.fn(),
     getSlice: vi.fn(),
+    getPlateGcode: vi.fn(),
   };
   const settings: EditorSliceSettings = {
     printerId: 1,
@@ -55,6 +56,8 @@ describe('SlicerEditorPage', () => {
     show: ReturnType<typeof vi.fn>;
     setLayFlatMode: ReturnType<typeof vi.fn>;
     setBed: ReturnType<typeof vi.fn>;
+    showToolpaths: ReturnType<typeof vi.fn>;
+    setToolpathRange: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
   };
   let factory: { isAvailable: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
@@ -93,6 +96,8 @@ describe('SlicerEditorPage', () => {
       show: vi.fn(),
       setLayFlatMode: vi.fn(),
       setBed: vi.fn(),
+      showToolpaths: vi.fn(),
+      setToolpathRange: vi.fn(),
       dispose: vi.fn(),
     };
     factory = {
@@ -696,5 +701,124 @@ describe('SlicerEditorPage', () => {
     );
     const editor = page(await open());
     expect(editor['canSend']()).toBe(false);
+  });
+
+  describe('G-code preview (#113)', () => {
+    const GCODE = [
+      ';LAYER_CHANGE',
+      ';Z:0.2',
+      'M83',
+      ';TYPE:Outer wall',
+      'G1 X10 Y0 E1',
+      ';LAYER_CHANGE',
+      ';Z:0.4',
+      ';TYPE:Support',
+      'T1',
+      'G1 X10 Y10 Z0.4 E1',
+      'G1 X0 Y10 E1',
+    ].join('\n');
+
+    beforeEach(() => {
+      slicer.getPlateGcode.mockReturnValue(of(GCODE));
+    });
+
+    async function sliced() {
+      const fixture = await open();
+      const editor = page(fixture);
+      editor['startSlice'](settings);
+      fixture.detectChanges();
+      return { fixture, editor };
+    }
+
+    it('shows the toolpaths of the selected plate, layer by layer', async () => {
+      const { fixture, editor } = await sliced();
+      expect(editor['previewAvailable']()).toBe(true);
+      editor['selectPlate'](1);
+
+      editor['togglePreview']();
+      fixture.detectChanges();
+
+      expect(slicer.getPlateGcode).toHaveBeenCalledWith(EDITOR_SLICE.id, 1);
+      expect(editor['previewing']()).toBe(true);
+      expect(editor['layerCount']()).toBe(2);
+      expect(editor['layerLabel']()).toBe('Layer 2 / 2 · 0.40 mm');
+      const view = canvas.showToolpaths.mock.lastCall?.[0];
+      expect(view.positions).toHaveLength(18);
+      expect(canvas.setToolpathRange).toHaveBeenLastCalledWith(3);
+      expect(
+        editor['legend']().map((entry) => {
+          return entry.label;
+        }),
+      ).toEqual(['Outer wall', 'Support']);
+
+      editor['setPreviewLayer'](1);
+      fixture.detectChanges();
+      expect(editor['layerLabel']()).toBe('Layer 1 / 2 · 0.20 mm');
+      expect(canvas.setToolpathRange).toHaveBeenLastCalledWith(1);
+
+      editor['setColoring']('FILAMENT');
+      fixture.detectChanges();
+      expect(editor['legend']()[0].label).toBe('Slot 1');
+      expect(editor['legend']()[1].label).toBe('Slot 2');
+
+      editor['togglePreview']();
+      fixture.detectChanges();
+      expect(editor['previewing']()).toBe(false);
+      expect(canvas.showToolpaths).toHaveBeenLastCalledWith(null);
+    });
+
+    it('says why a plate has nothing to show', async () => {
+      const { fixture, editor } = await sliced();
+      editor['selectPlate'](1);
+      editor['togglePreview']();
+
+      editor['selectPlate'](2);
+      expect(editor['previewError']()).toBe(
+        'OrcaSlicer refused this plate: Nothing to print on this plate',
+      );
+      expect(editor['toolpaths']()).toBeNull();
+
+      editor['plates'].set([...editor['plates'](), { index: 3, name: null }]);
+      editor['selectPlate'](3);
+      expect(editor['previewError']()).toBe('Nothing on this plate was sliced.');
+
+      slicer.getPlateGcode.mockReturnValue(
+        throwError(() => {
+          return new HttpErrorResponse({ status: 404, error: { message: 'Slice not found' } });
+        }),
+      );
+      editor['selectPlate'](1);
+      fixture.detectChanges();
+      expect(editor['previewError']()).toBe('Slice not found');
+      expect(editor['layerLabel']()).toBe('No layers');
+      expect(editor['legend']()).toEqual([]);
+    });
+
+    it('leaves the preview when anything changes', async () => {
+      const { fixture, editor } = await sliced();
+      editor['togglePreview']();
+      expect(editor['previewing']()).toBe(true);
+
+      editor['onCanvasMoved'](0, 120, 100);
+      fixture.detectChanges();
+
+      expect(editor['previewing']()).toBe(false);
+      expect(editor['previewAvailable']()).toBe(false);
+      editor['togglePreview']();
+      expect(editor['previewing']()).toBe(false);
+    });
+
+    it('drops an answer that comes too late', async () => {
+      const { editor } = await sliced();
+      const answer = new Subject<string>();
+      slicer.getPlateGcode.mockReturnValue(answer);
+      editor['togglePreview']();
+      editor['onSettingsChanged']();
+
+      answer.next(GCODE);
+
+      expect(editor['toolpaths']()).toBeNull();
+      expect(editor['previewLoading']()).toBe(false);
+    });
   });
 });

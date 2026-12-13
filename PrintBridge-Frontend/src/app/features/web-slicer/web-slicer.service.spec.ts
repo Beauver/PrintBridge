@@ -139,6 +139,15 @@ describe('WebSlicerService', () => {
     http.expectOne(`/api/web-slicer/slices/${EDITOR_SLICE.id}`).flush(EDITOR_SLICE);
   });
 
+  it('loads the G-code of a plate of a slice as text', () => {
+    service.getPlateGcode('abc', 2).subscribe((gcode) => {
+      expect(gcode).toBe(';LAYER_CHANGE');
+    });
+    const get = http.expectOne({ method: 'GET', url: '/api/web-slicer/slices/abc/plates/2/gcode' });
+    expect(get.request.responseType).toBe('text');
+    get.flush(';LAYER_CHANGE');
+  });
+
   it('sends a draft or a request file to PrintBridge', () => {
     const layout = { plates: CUBE_SCENE.plates, objects: [], slots: [] };
     const draft = { name: 'Cube', description: null, quantity: 1, layout, sliceId: null };

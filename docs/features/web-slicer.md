@@ -1,6 +1,6 @@
 # Web slicer
 
-Issues: #105 (parent), #108 (setting, Slicer page, drafts and editor), #109 (slicing from the editor), #110 (filament slots), #111 (*Send to PrintBridge*), #112 (saving G-code).
+Issues: #105 (parent), #108 (setting, Slicer page, drafts and editor), #109 (slicing from the editor), #110 (filament slots), #111 (*Send to PrintBridge*), #112 (saving G-code), #113 (G-code preview).
 
 An editor in the browser to place, rotate and scale the objects of a model and to arrange its plates, built on the [3D preview](model-preview.md). Slicing will go through the [server slicer](server-slicing.md) (OrcaSlicer), so the web slicer needs it.
 
@@ -65,6 +65,18 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
   - An STL or another 3MF becomes a new OrcaSlicer project: one object per build item with its meshes (each with its slot as `extruder`), and the plates.
   - Plates are placed the way OrcaSlicer finds them (plate N at a fixed offset next to plate 1, 1.2 × the bed apart, in a square grid), so the slicer puts each object on the plate it is on in the editor.
 
+## G-code preview
+
+Issue #113. After a finished slice of exactly what is on screen, **Preview G-code** (toolbar) shows the selected plate's toolpaths instead of the objects; **Back to model** returns. Editing anything, changing a slice setting or slicing again leaves the preview.
+
+- The plate buttons switch plates; a plate OrcaSlicer refused, or one with nothing on it, says so instead.
+- Under the view: a **layer slider** ("Layer 42 / 180 · 8.40 mm") shows the layers 1 to the chosen one, **Colour by** *Type* (outer and inner wall, sparse and solid infill, top/bottom, support, support interface, bridge, other: skirt, brim, prime tower) or *Filament* (the slots' colours), and a legend of what the plate uses.
+- Only extrusion moves are drawn, as thin lines; travel moves and the start G-code (purge lines) are left out. Arcs (G2/G3) are drawn in 1 mm pieces.
+- Arrange, Lay flat and Reset object are disabled and objects can't be picked while previewing.
+- Everyone who may use the web slicer sees it; downloading G-code stays admin-only ([saved G-code](server-slicing.md#saved-g-code)).
+- The G-code of editor slices is always kept for the preview (an hour, newest slice per user), whatever *Save G-code* says; that setting only decides what a request file keeps.
+- The browser reads both OrcaSlicer's own markers (`;LAYER_CHANGE`, `;Z:`, `;TYPE:`) and the Bambu ones it writes for Bambu printers (`; CHANGE_LAYER`, `; Z_HEIGHT:`, `; FEATURE:`); about 25 ms for a 1 MB plate.
+
 ## Send to PrintBridge
 
 Issue #111. A primary button at the end of the toolbar saves the layout as a project 3MF and stores it in a request: **Create request** for a draft, **Save to request** for a request file (the dialog has the same title; its button is *Create request* or *Save*). The file keeps its name with `.3mf` (`part.stl` → `part.3mf`).
@@ -109,6 +121,6 @@ Issue #111. A primary button at the end of the toolbar saves the layout as a pro
 - `app_settings.web_slicer_access` (V20): `OFF`, `ADMINS` or `EVERYONE`.
 - `slicer_drafts` (V20): `owner_id` (`ON DELETE CASCADE` from users), `original_filename`, `storage_path`, `file_type`, `size_bytes`, `created_at`.
 
-## Not included (in #108–#112)
+## Not included (in #108–#113)
 
-Per-slot filament profiles (every slot uses the one chosen filament profile). Editing a request file in place (sending always makes a new file), sending several drafts as one request. Infill, walls and supports chosen with a process profile only reach the sent file through its slice result; a queued file is sliced with the rules' settings. Out of #105 entirely: duplicating or deleting objects, several files in one scene, a layer/G-code preview, touch-optimised controls, multi-colour painting, sending to a printer, undo.
+Per-slot filament profiles (every slot uses the one chosen filament profile). Editing a request file in place (sending always makes a new file), sending several drafts as one request. Infill, walls and supports chosen with a process profile only reach the sent file through its slice result; a queued file is sliced with the rules' settings. Out of #105 entirely: duplicating or deleting objects, several files in one scene, a G-code preview on the request page, playing the print back move by move or drawing real line widths, touch-optimised controls, multi-colour painting, sending to a printer, undo.

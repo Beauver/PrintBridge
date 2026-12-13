@@ -204,6 +204,66 @@ class GcodeResourceTest {
                 .header("Content-Disposition", containsString("cube-plate-1.gcode"));
     }
 
+    /** The editor previews its own slice's G-code whatever Save G-code says (#113). */
+    @Test
+    void theEditorPreviewsTheGcodeOfItsOwnSlice() {
+        slicing(false);
+        int draft = given().auth().oauth2(bobToken)
+                .multiPart("file", "cube.stl", ModelFiles.cubeStl(10), "application/octet-stream")
+                .post("/api/web-slicer/drafts").then().statusCode(201).extract().path("id");
+        String path = "/api/web-slicer/drafts/" + draft;
+        Map<String, Object> emptyPlate = new HashMap<>();
+        emptyPlate.put("index", 1);
+        emptyPlate.put("name", null);
+        // Plate 1 is empty and left out, so the editor's plate 2 is the project's plate 1.
+        Map<String, Object> layout = Map.of("plates", List.of(emptyPlate, Map.of("index", 2, "name", "Main")),
+                "objects", List.of(Map.of("buildItem", 0, "plate", 2,
+                        "placement", List.of(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 128.0, 128.0, 0.0),
+                        "parts", List.of(Map.of("part", 1, "slot", 1)))),
+                "slots", List.of(Map.of("type", "PLA", "color", "#FF0000")));
+        String sliceId = sliceInEditor(path, layout);
+        String gcode = "/api/web-slicer/slices/" + sliceId + "/plates/";
+
+        given().auth().oauth2(bobToken).get(gcode + "2/gcode").then().statusCode(200)
+                .header("Content-Encoding", "gzip")
+                .body(is("; plate 1 of Bambu Lab P1S\n"));
+        given().auth().oauth2(bobToken).get(gcode + "1/gcode").then().statusCode(404)
+                .body("message", is("This plate has no G-code"));
+        String alice = data.accessToken(data.user("alice"));
+        given().auth().oauth2(alice).get(gcode + "2/gcode").then().statusCode(404)
+                .body("message", is("Slice not found"));
+
+        // Sending doesn't store it: Save G-code is off.
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", "Sent");
+        body.put("quantity", 1);
+        body.put("layout", layout);
+        body.put("sliceId", sliceId);
+        int id = given().auth().oauth2(bobToken).contentType(ContentType.JSON).body(body)
+                .post(path + "/send").then().statusCode(201).extract().path("id");
+        get(adminToken, id).body("files[0].modelInfo.plates[0].gcodeSaved", is(false));
+
+        Map<String, Object> off = TestData.slicingSettings(true);
+        given().auth().oauth2(adminToken).contentType(ContentType.JSON).body(off)
+                .put("/api/settings/slicing").then().statusCode(200);
+        given().auth().oauth2(bobToken).get(gcode + "2/gcode").then().statusCode(403);
+    }
+
+    private String sliceInEditor(String path, Map<String, Object> layout) {
+        Map<String, Object> slice = new HashMap<>(layout);
+        slice.put("printerId", printerId);
+        slice.put("nozzle", 0.4);
+        slice.put("projectSettings", false);
+        slice.put("process", "0.20mm Standard");
+        slice.put("projectFilaments", false);
+        slice.put("filament", "PLA Basic");
+        slice.put("overrides", Map.of("infill", 15, "wallLoops", 2, "supports", false));
+        String sliceId = given().auth().oauth2(bobToken).contentType(ContentType.JSON).body(slice)
+                .post(path + "/slices").then().statusCode(202).extract().path("id");
+        worker.drain();
+        return sliceId;
+    }
+
     private static Map<String, String> entries(byte[] zip) throws IOException {
         Map<String, String> entries = new HashMap<>();
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {

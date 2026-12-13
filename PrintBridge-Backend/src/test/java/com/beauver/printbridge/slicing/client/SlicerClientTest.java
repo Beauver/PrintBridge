@@ -63,6 +63,8 @@ class SlicerClientTest {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         if (rawBody != null) {
             bytes = rawBody;
+        } else {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
         }
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
@@ -144,6 +146,18 @@ class SlicerClientTest {
         }
         sliced.gcode().delete();
         assertFalse(Files.exists(sliced.gcode().directory().orElseThrow()));
+    }
+
+    /** A slicer service from before #112 answers with JSON: the numbers, without G-code. */
+    @Test
+    void anOutdatedSlicerServiceGivesNoGcode() throws IOException {
+        Path file = Files.write(dir.resolve("model.3mf"), new byte[]{1});
+        body = "{\"plates\": [{\"index\": 1, \"grams\": 5.0}]}";
+
+        GcodeSlice sliced = client.sliceWithGcode(file, plan(), Duration.ofMinutes(1));
+
+        assertEquals(5.0, sliced.response().plates().getFirst().grams());
+        assertTrue(sliced.gcode().isEmpty());
     }
 
     @Test

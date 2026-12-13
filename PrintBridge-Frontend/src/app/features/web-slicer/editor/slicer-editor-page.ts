@@ -73,7 +73,16 @@ import {
 } from './editor-slots';
 import { FilamentSlots, SlotChange } from './filament-slots/filament-slots';
 import { SendDialog, sendLabelFor } from './send-dialog/send-dialog';
+import {
+  parseGcode,
+  toolpathColors,
+  Toolpaths,
+  usedMoveTypes,
+  usedTools,
+} from './gcode-preview/gcode-toolpaths';
+import { LegendEntry, ToolpathColoring, ToolpathControls } from './gcode-preview/toolpath-controls';
 import { SliceResult } from './slice-result/slice-result';
+import { NEUTRAL_COLOR } from '../../../shared/model-viewer/preview-scene';
 import { SliceSettings } from './slice-settings/slice-settings';
 import { HasUnsavedEdits } from './unsaved-edits.guard';
 
@@ -117,7 +126,7 @@ interface ObjectRow {
  */
 @Component({
   selector: 'app-slicer-editor-page',
-  imports: [RouterLink, SliceSettings, SliceResult, FilamentSlots],
+  imports: [RouterLink, SliceSettings, SliceResult, FilamentSlots, ToolpathControls],
   // The Spoolman filaments the slots are picked from (#110), loaded once for the page.
   providers: [SpoolmanFilamentsService],
   templateUrl: './slicer-editor-page.html',
@@ -214,6 +223,79 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   /** What sending does: a draft becomes a request, a request file's project goes back to its request. */
   protected readonly sendLabel = computed(() => {
     return sendLabelFor(this.source());
+  });
+
+  /** The G-code preview was asked for (#113); it shows while the slice is finished and up to date. */
+  private readonly previewOn = signal(false);
+  /** The toolpaths of the plate being previewed. */
+  protected readonly toolpaths = signal<{ plate: number; paths: Toolpaths } | null>(null);
+  protected readonly previewLoading = signal(false);
+  protected readonly previewError = signal<string | null>(null);
+  /** The layers 1 to this one are shown. */
+  protected readonly previewLayer = signal(0);
+  protected readonly coloring = signal<ToolpathColoring>('TYPE');
+
+  /** A finished slice of exactly what is on screen can be previewed. */
+  protected readonly previewAvailable = computed(() => {
+    return this.slice()?.status === 'DONE' && !this.outdated();
+  });
+
+  protected readonly previewing = computed(() => {
+    return this.previewOn() && this.previewAvailable();
+  });
+
+  /** What the canvas draws instead of the objects; null shows the objects. */
+  private readonly toolpathView = computed(() => {
+    const toolpaths = this.toolpaths();
+    if (!this.previewing() || !toolpaths) {
+      return null;
+    }
+    return {
+      positions: toolpaths.paths.positions,
+      colors: toolpathColors(toolpaths.paths, this.coloring(), this.slotColors(), NEUTRAL_COLOR),
+    };
+  });
+
+  private readonly slotColors = computed(() => {
+    return this.slots().map(colorOfSlot);
+  });
+
+  /** The segments of the layers that are shown. */
+  private readonly visibleSegments = computed(() => {
+    const toolpaths = this.toolpaths();
+    if (!toolpaths) {
+      return 0;
+    }
+    return toolpaths.paths.layers[this.previewLayer() - 1]?.end ?? 0;
+  });
+
+  /** "Layer 42 / 180 · 8.40 mm" */
+  protected readonly layerLabel = computed(() => {
+    const layers = this.toolpaths()?.paths.layers ?? [];
+    const layer = layers[this.previewLayer() - 1];
+    if (!layer) {
+      return 'No layers';
+    }
+    return `Layer ${this.previewLayer()} / ${layers.length} · ${layer.z.toFixed(2)} mm`;
+  });
+
+  protected readonly layerCount = computed(() => {
+    return this.toolpaths()?.paths.layers.length ?? 0;
+  });
+
+  /** The move types, or the slots, the previewed plate uses. */
+  protected readonly legend = computed((): LegendEntry[] => {
+    const toolpaths = this.toolpaths();
+    if (!toolpaths) {
+      return [];
+    }
+    if (this.coloring() === 'TYPE') {
+      return usedMoveTypes(toolpaths.paths).map(legendOfType);
+    }
+    const colors = this.slotColors();
+    return usedTools(toolpaths.paths).map((tool) => {
+      return { label: `Slot ${tool + 1}`, color: colors[tool] ?? NEUTRAL_COLOR };
+    });
   });
 
   /** The last slice no longer matches what is on screen. */
@@ -411,6 +493,20 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     });
     effect(() => {
       const canvas = this.canvas();
+      const view = this.toolpathView();
+      canvas?.showToolpaths(view);
+    });
+    effect(() => {
+      // Also after new toolpaths: they start with every layer drawn.
+      const canvas = this.canvas();
+      const view = this.toolpathView();
+      const segments = this.visibleSegments();
+      if (canvas && view) {
+        canvas.setToolpathRange(segments);
+      }
+    });
+    effect(() => {
+      const canvas = this.canvas();
       const bed = this.bed();
       canvas?.setBed(bed);
     });
@@ -431,6 +527,82 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     if (this.selected()?.plate !== index) {
       this.selectedId.set(null);
     }
+    if (this.previewing()) {
+      this.loadPreview(index);
+    }
+  }
+
+  /** Preview G-code (#113): shows the selected plate's toolpaths, or the objects again. */
+  protected togglePreview(): void {
+    if (this.previewing()) {
+      this.leavePreview();
+      return;
+    }
+    if (!this.previewAvailable()) {
+      return;
+    }
+    this.layFlatMode.set(false);
+    this.previewOn.set(true);
+    this.loadPreview(this.selectedPlate());
+  }
+
+  protected setPreviewLayer(layer: number): void {
+    this.previewLayer.set(layer);
+  }
+
+  protected setColoring(coloring: ToolpathColoring): void {
+    this.coloring.set(coloring);
+  }
+
+  private leavePreview(): void {
+    this.previewOn.set(false);
+    this.toolpaths.set(null);
+    this.previewError.set(null);
+    this.previewLoading.set(false);
+  }
+
+  private loadPreview(plate: number): void {
+    const slice = this.slice();
+    this.toolpaths.set(null);
+    this.previewError.set(null);
+    if (!slice) {
+      return;
+    }
+    const sliced = slice.plates.find((candidate) => {
+      return candidate.index === plate;
+    });
+    if (!sliced) {
+      this.previewError.set('Nothing on this plate was sliced.');
+      return;
+    }
+    if (sliced.error) {
+      this.previewError.set(`OrcaSlicer refused this plate: ${sliced.error}`);
+      return;
+    }
+    this.previewLoading.set(true);
+    this.slicer.getPlateGcode(slice.id, plate).subscribe({
+      next: (gcode) => {
+        if (!this.isPreviewing(slice.id, plate)) {
+          return;
+        }
+        this.previewLoading.set(false);
+        const paths = parseGcode(gcode);
+        this.toolpaths.set({ plate, paths });
+        this.previewLayer.set(paths.layers.length);
+      },
+      error: (err: unknown) => {
+        if (!this.isPreviewing(slice.id, plate)) {
+          return;
+        }
+        this.previewLoading.set(false);
+        this.previewError.set(errorMessage(err, 'Could not load the G-code.'));
+      },
+    });
+  }
+
+  /** Still previewing this plate of this slice: an answer for another one is dropped. */
+  private isPreviewing(sliceId: string, plate: number): boolean {
+    return this.previewing() && this.slice()?.id === sliceId && this.selectedPlate() === plate;
   }
 
   protected selectObject(id: number | null): void {
@@ -559,6 +731,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
 
   /** A slice setting changed: the last result no longer matches. */
   protected onSettingsChanged(): void {
+    this.leavePreview();
     this.version.update(increment);
   }
 
@@ -568,6 +741,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     if (!source || this.slicing()) {
       return;
     }
+    this.leavePreview();
     this.slicing.set(true);
     this.sliceError.set(null);
     const version = this.version();
@@ -796,6 +970,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   }
 
   private markEdited(): void {
+    this.leavePreview();
     this.edited.set(true);
     this.version.update(increment);
   }
@@ -1031,6 +1206,14 @@ export function slotOptionLabel(number: number, slot: EditorSlot): string {
     return `Slot ${number} – unknown filament`;
   }
   return `Slot ${number} – ${details.join(' · ')}`;
+}
+
+function colorOfSlot(slot: EditorSlot): string | null {
+  return slot.color;
+}
+
+function legendOfType(style: { label: string; color: string }): LegendEntry {
+  return { label: style.label, color: style.color };
 }
 
 function increment(value: number): number {

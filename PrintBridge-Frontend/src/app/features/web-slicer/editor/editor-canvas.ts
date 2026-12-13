@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   DirectionalLight,
   Group,
+  LineBasicMaterial,
   LineSegments,
   Material,
   Matrix3,
@@ -27,7 +28,12 @@ import {
   cameraPlacement,
   NEUTRAL_COLOR,
 } from '../../../shared/model-viewer/preview-scene';
-import { CanvasObject, EditorCanvasEvents, EditorCanvasHandle } from './editor-canvas-factory';
+import {
+  CanvasObject,
+  EditorCanvasEvents,
+  EditorCanvasHandle,
+  ToolpathView,
+} from './editor-canvas-factory';
 import { liftOf, ObjectShape, rotationOf } from './editor-model';
 
 /** Drawn over an object that sticks out of the bed. */
@@ -63,6 +69,8 @@ export class EditorCanvas implements EditorCanvasHandle {
   private pointerDown: Vector2 | null = null;
   private dragging = false;
   private bedGroup: Group | null = null;
+  /** The sliced toolpaths while they are shown instead of the objects (#113). */
+  private toolpaths: LineSegments | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -157,7 +165,7 @@ export class EditorCanvas implements EditorCanvasHandle {
     const selected = this.nodes.find((node) => {
       return node.id === selectedId && this.visibleIds.has(node.id);
     });
-    if (selected && !this.layFlatMode) {
+    if (selected && !this.layFlatMode && !this.toolpaths) {
       this.mover.attach(selected.holder);
     } else {
       this.mover.detach();
@@ -183,6 +191,25 @@ export class EditorCanvas implements EditorCanvasHandle {
     this.render();
   }
 
+  showToolpaths(toolpaths: ToolpathView | null): void {
+    this.removeToolpaths();
+    this.content.visible = toolpaths === null;
+    if (toolpaths) {
+      this.mover.detach();
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new BufferAttribute(toolpaths.positions, 3));
+      geometry.setAttribute('color', new BufferAttribute(toolpaths.colors, 3));
+      this.toolpaths = new LineSegments(geometry, new LineBasicMaterial({ vertexColors: true }));
+      this.scene.add(this.toolpaths);
+    }
+    this.render();
+  }
+
+  setToolpathRange(segments: number): void {
+    this.toolpaths?.geometry.setDrawRange(0, segments * 2);
+    this.render();
+  }
+
   dispose(): void {
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointerdown', this.onPointerDown);
@@ -191,6 +218,7 @@ export class EditorCanvas implements EditorCanvasHandle {
     this.mover.detach();
     this.mover.dispose();
     this.orbit.dispose();
+    this.removeToolpaths();
     this.clear();
     this.renderer.dispose();
     canvas.remove();
@@ -268,6 +296,9 @@ export class EditorCanvas implements EditorCanvasHandle {
     ) {
       return;
     }
+    if (this.toolpaths) {
+      return;
+    }
     const hit = this.hitAt(event);
     if (this.layFlatMode) {
       if (hit?.face) {
@@ -300,6 +331,14 @@ export class EditorCanvas implements EditorCanvasHandle {
       }
     }
     return this.raycaster.intersectObjects(candidates, false)[0] ?? null;
+  }
+
+  private removeToolpaths(): void {
+    if (this.toolpaths) {
+      this.scene.remove(this.toolpaths);
+      disposeLine(this.toolpaths);
+      this.toolpaths = null;
+    }
   }
 
   private drawBed(): void {

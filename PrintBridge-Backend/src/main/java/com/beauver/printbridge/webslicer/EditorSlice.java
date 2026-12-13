@@ -16,12 +16,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * One slice of the editor's arrangement (#109), kept in memory until someone asks for the result
  * (see {@link EditorSliceStore}). Its project file is removed once it has been sliced; its G-code
- * (#112) when the store forgets it or a newer slice of the owner comes in.
+ * (#112, previewed in the editor #113) when the store forgets it or a newer slice of the owner
+ * comes in.
  */
 public class EditorSlice implements PrioritySlice {
 
@@ -45,7 +47,7 @@ public class EditorSlice implements PrioritySlice {
      * @param source  the file that was edited, so the slice is only sent with that file (#111)
      * @param request what was sliced: the settings, the layout and the filament slots (#110, #111)
      * @param plates    the editor's plates that are sliced, in the order of the project's plates
-     * @param keepGcode whether the G-code is kept, so sending can save it (#112)
+     * @param keepGcode whether the G-code is kept, for the preview (#113) and so sending can save it (#112)
      */
     public EditorSlice(long ownerId, EditorSource source, EditorSliceRequestDto request, Path file, SlicePlan plan,
                        Duration timeout, List<EditorPlateDto> plates, boolean keepGcode) {
@@ -142,6 +144,24 @@ public class EditorSlice implements PrioritySlice {
             finishedAt = Instant.now();
         }
         deleteFile();
+    }
+
+    /**
+     * The G-code of one of the editor's plates (#113): the slice's plates are the editor's plates
+     * in project order, numbered from 1 in the sliced project. Empty when the plate wasn't sliced,
+     * OrcaSlicer refused it or the G-code is gone.
+     */
+    public Optional<Path> gcodeOfPlate(int editorPlate) {
+        int position = -1;
+        for (int index = 0; index < plates.size(); index++) {
+            if (plates.get(index).index() == editorPlate) {
+                position = index;
+            }
+        }
+        if (position < 0) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(gcode().plates().get(position + 1));
     }
 
     /** Deletes the kept G-code; the numbers stay. */

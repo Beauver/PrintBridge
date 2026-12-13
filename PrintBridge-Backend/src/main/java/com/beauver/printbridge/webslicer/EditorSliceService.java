@@ -215,7 +215,7 @@ public class EditorSliceService {
                 printer.model(), nozzle, projectPrinter, process, filament, request.slots().size(),
                 processOverrides, false, null, null, profileColors);
         EditorSlice slice = new EditorSlice(caller.id(), source, request, file, plan, slicingSettings.timeout(),
-                arrangement.plates(), slicingSettings.saveGcode());
+                arrangement.plates(), true);
         store.add(slice);
         queue.add(slice);
         return toDto(slice);
@@ -291,6 +291,19 @@ public class EditorSliceService {
         return store.findOwn(id, caller.id())
                 .map(this::toDto)
                 .orElseThrow(() -> new ResourceNotFoundException(SLICE_NOT_FOUND));
+    }
+
+    /**
+     * The G-code of one of the editor's plates of the caller's own finished slice, for the preview
+     * (#113). Kept whatever <i>Save G-code</i> says: that only decides what a request file keeps.
+     */
+    public Path getPlateGcode(String id, int plate, Caller caller) {
+        webSlicer.checkAvailable(caller);
+        EditorSlice slice = store.findOwn(id, caller.id())
+                .orElseThrow(() -> new ResourceNotFoundException(SLICE_NOT_FOUND));
+        return slice.gcodeOfPlate(plate)
+                .filter(Files::isRegularFile)
+                .orElseThrow(() -> new ResourceNotFoundException("This plate has no G-code"));
     }
 
     /** Forgets results older than {@link #RESULT_LIFETIME}; returns how many. */
