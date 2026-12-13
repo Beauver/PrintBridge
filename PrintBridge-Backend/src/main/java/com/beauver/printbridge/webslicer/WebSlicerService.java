@@ -155,14 +155,14 @@ public class WebSlicerService {
             Log.warnf("Draft file %s is missing on disk", draft.storagePath);
             throw new ResourceNotFoundException(DRAFT_NOT_FOUND);
         }
-        return new EditorSource(path, draft.fileType, false, 0);
+        return new EditorSource(path, draft.fileType, draft.originalFilename, false, 0);
     }
 
     /** A request file to edit (#109), for everyone who may download it; 403 as above. */
     public EditorSource getFileSource(long requestId, long fileId, Caller caller) {
         checkAvailable(caller);
         StoredFile file = requests.file(requestId, fileId, caller);
-        return new EditorSource(file.path(), PreviewService.typeOf(file), true, fileId);
+        return new EditorSource(file.path(), PreviewService.typeOf(file), file.filename(), true, fileId);
     }
 
     /** Removes the drafts older than {@link #DRAFT_LIFETIME}; their files leave the disk after the commit. */

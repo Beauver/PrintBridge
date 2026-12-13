@@ -75,7 +75,7 @@ public class SlicingService {
     @Transactional(Transactional.TxType.MANDATORY)
     public void enqueueIfEnabled(long fileId) {
         if (settings.getSlicing().enabled()) {
-            queue(fileId, null);
+            queue(fileId, null, true);
         }
     }
 
@@ -86,7 +86,7 @@ public class SlicingService {
     @Transactional(Transactional.TxType.MANDATORY)
     public void resliceWith(long fileId, CustomSlice choice) {
         checkMayReslice(fileId);
-        queue(fileId, choice);
+        queue(fileId, choice, true);
     }
 
     /** Refused (409) while slicing is off or the file is queued or running. */
@@ -227,16 +227,30 @@ public class SlicingService {
     /** Stores what the slicer returned. Ignored when the file was deleted in the meantime. */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     public void complete(long fileId, SlicePlan plan, SliceResponse response) {
-        results.findByIdOptional(fileId).ifPresent(result -> {
-            result.status = SliceStatus.DONE;
-            result.printer = plan.printer();
-            result.nozzle = plan.nozzle();
-            result.madeForPrinter = plan.madeForPrinter();
-            result.madeForNozzle = plan.madeForNozzle();
-            result.plates = response.plates().stream().map(SlicingService::toPlate).toList();
-            result.error = null;
-            result.finishedAt = Instant.now();
-        });
+        results.findByIdOptional(fileId).ifPresent(result -> fill(result, plan, response));
+    }
+
+    private static void fill(SliceResult result, SlicePlan plan, SliceResponse response) {
+        result.status = SliceStatus.DONE;
+        result.printer = plan.printer();
+        result.nozzle = plan.nozzle();
+        result.madeForPrinter = plan.madeForPrinter();
+        result.madeForNozzle = plan.madeForNozzle();
+        result.plates = response.plates().stream().map(SlicingService::toPlate).toList();
+        result.error = null;
+        result.finishedAt = Instant.now();
+    }
+
+    /**
+     * Stores a slice that was made before the file existed (#111: the web slicer's slice of the
+     * project it sends) as the file's result, with the choice it was sliced with, instead of
+     * queueing the file.
+     */
+    @Transactional(Transactional.TxType.MANDATORY)
+    public void storeSliced(long fileId, SlicePlan plan, SliceResponse response) {
+        SliceResult result = queue(fileId, new CustomSlice(plan.printer(), plan.nozzle(), plan.process(),
+                plan.filament()), false);
+        fill(result, plan, response);
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
@@ -244,8 +258,11 @@ public class SlicingService {
         results.findByIdOptional(fileId).ifPresent(result -> markFailed(result, message));
     }
 
-    /** @param choice the admin's choice (#21); {@code null} for the automatic rules */
-    private void queue(long fileId, CustomSlice choice) {
+    /**
+     * @param choice the admin's choice (#21); {@code null} for the automatic rules
+     * @param wake   whether the worker should pick it up; not for a result that is stored right away
+     */
+    private SliceResult queue(long fileId, CustomSlice choice, boolean wake) {
         SliceResult result = results.findById(fileId);
         if (result == null) {
             result = new SliceResult();
@@ -272,7 +289,10 @@ public class SlicingService {
         result.queuedAt = Instant.now();
         result.finishedAt = null;
         results.persist(result);
-        afterTransaction.onCommit(worker::wake);
+        if (wake) {
+            afterTransaction.onCommit(worker::wake);
+        }
+        return result;
     }
 
     private static void markFailed(SliceResult result, String message) {

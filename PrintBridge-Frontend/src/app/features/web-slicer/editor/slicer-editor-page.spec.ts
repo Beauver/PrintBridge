@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { signal } from '@angular/core';
+import { AuthService } from '../../../core/auth/auth.service';
 import { of, throwError } from 'rxjs';
 import { Vector3 } from 'three';
 import {
@@ -39,6 +42,14 @@ describe('SlicerEditorPage', () => {
     overrides: { infill: 15, wallLoops: 2, supports: false },
   };
   const requests = { get: vi.fn() };
+  const auth = { isAdmin: signal(false) };
+  const dialog = { prepare: vi.fn() };
+  let modalResult: Promise<unknown>;
+  const modalService = {
+    open: vi.fn().mockImplementation(() => {
+      return { componentInstance: dialog, result: modalResult };
+    }),
+  };
   let canvas: {
     load: ReturnType<typeof vi.fn>;
     show: ReturnType<typeof vi.fn>;
@@ -75,6 +86,8 @@ describe('SlicerEditorPage', () => {
     slicer.getProcessOverrides.mockReturnValue(of({ infill: 15, wallLoops: 2, supports: false }));
     slicer.slice.mockReturnValue(of(EDITOR_SLICE));
     requests.get.mockReturnValue(of(REQUEST));
+    auth.isAdmin.set(false);
+    modalResult = Promise.reject(new Error('dismissed'));
     canvas = {
       load: vi.fn(),
       show: vi.fn(),
@@ -97,6 +110,8 @@ describe('SlicerEditorPage', () => {
         { provide: WebSlicerService, useValue: slicer },
         { provide: PrintRequestsService, useValue: requests },
         { provide: EDITOR_CANVAS_FACTORY, useValue: factory },
+        { provide: AuthService, useValue: auth },
+        { provide: NgbModal, useValue: modalService },
       ],
     });
   });
@@ -610,5 +625,76 @@ describe('SlicerEditorPage', () => {
     editor['onFilamentSelection'](true);
 
     expect(editor['filamentSelection']()).toBe(true);
+  });
+
+  it('sends a draft with the slice of exactly what is on screen and opens the request', async () => {
+    const fixture = await open();
+    const editor = page(fixture);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    expect(editor['canSend']()).toBe(true);
+    expect(editor['sendLabel']()).toBe('Create request');
+    editor['startSlice'](settings);
+    editor['onCanvasMoved'](0, 300, 100);
+    modalResult = Promise.resolve(REQUEST);
+
+    editor['openSendDialog']();
+    await fixture.whenStable();
+
+    const [source, filename, layout, sliceId, outside] = dialog.prepare.mock.calls[0];
+    expect(source).toEqual({ kind: 'draft', draftId: 5 });
+    expect(filename).toBe('cube.3mf');
+    expect(layout.plates).toEqual(CUBE_SCENE.plates);
+    expect(layout.objects).toHaveLength(2);
+    expect(layout.slots).toHaveLength(2);
+    // Moved after slicing: the slice no longer matches.
+    expect(sliceId).toBeNull();
+    expect(outside).toBe(1);
+    expect(editor.hasUnsavedEdits()).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(['/requests', REQUEST.id]);
+  });
+
+  it('sends the slice along while nothing changed since', async () => {
+    const editor = page(await open());
+    editor['startSlice'](settings);
+
+    editor['openSendDialog']();
+
+    expect(dialog.prepare.mock.calls[0][3]).toBe(EDITOR_SLICE.id);
+  });
+
+  it('keeps the edits when sending is cancelled', async () => {
+    const fixture = await open();
+    const editor = page(fixture);
+    editor['onCanvasMoved'](0, 120, 100);
+
+    editor['openSendDialog']();
+    await fixture.whenStable();
+
+    expect(editor.hasUnsavedEdits()).toBe(true);
+  });
+
+  it('lets whoever may change the files send a request file', async () => {
+    const editor = page(await open({ requestId: '1', fileId: String(REQUEST.files[0].id) }));
+    expect(editor['canSend']()).toBe(true);
+    expect(editor['sendLabel']()).toBe('Save to request');
+
+    requests.get.mockReturnValue(of({ ...REQUEST, status: 'IN_REVIEW' }));
+    const reviewed = page(await open({ requestId: '1', fileId: String(REQUEST.files[0].id) }));
+    expect(reviewed['canSend']()).toBe(false);
+    reviewed['openSendDialog']();
+    expect(modalService.open).not.toHaveBeenCalled();
+
+    auth.isAdmin.set(true);
+    expect(reviewed['canSend']()).toBe(true);
+  });
+
+  it("can't send what didn't open", async () => {
+    slicer.getDraftScene.mockReturnValue(
+      throwError(() => {
+        return new HttpErrorResponse({ status: 422, error: { message: 'Broken' } });
+      }),
+    );
+    const editor = page(await open());
+    expect(editor['canSend']()).toBe(false);
   });
 });

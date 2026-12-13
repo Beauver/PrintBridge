@@ -133,12 +133,36 @@ export interface EditorSliceSlot {
   spoolmanFilamentId: number | null;
 }
 
-/** Slice the editor's arrangement: the settings and every plate and object (#109). */
-export interface EditorSliceRequest extends EditorSliceSettings {
+/** The editor's arrangement: every plate (also empty ones), every object and the filament slots. */
+export interface EditorLayout {
   plates: PreviewPlate[];
   objects: PlacedObject[];
   /** Slot 1 first; at least one. */
   slots: EditorSliceSlot[];
+}
+
+/** Slice the editor's arrangement: the settings and the layout (#109). */
+export interface EditorSliceRequest extends EditorSliceSettings, EditorLayout {}
+
+/** Send a draft's project to PrintBridge as a new request (#111). */
+export interface SendDraftRequest {
+  name: string;
+  description: string | null;
+  quantity: number;
+  layout: EditorLayout;
+  /** The editor's slice of exactly this layout, to become the file's result; null when there is none. */
+  sliceId: string | null;
+}
+
+/** Add the project to the request of the edited file, or put it in that file's place (#111). */
+export type SendMode = 'ADD_FILE' | 'REPLACE_FILE';
+
+/** Send a request file's project back to its request (#111). */
+export interface SendFileRequest {
+  mode: SendMode;
+  layout: EditorLayout;
+  /** As in {@link SendDraftRequest}. */
+  sliceId: string | null;
 }
 
 /** What one slot used on a plate. */

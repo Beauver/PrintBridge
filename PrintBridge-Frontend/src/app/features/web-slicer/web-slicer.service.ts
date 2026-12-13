@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable } from 'rxjs';
 import { readErrorBody } from '../../core/http/binary-error';
+import { PrintRequest } from '../../core/models/print-request.model';
 import { SlicerProfiles } from '../../core/models/slicer.model';
 import {
   EditorScene,
@@ -9,12 +10,17 @@ import {
   EditorSliceOptions,
   EditorSliceRequest,
   EditorSource,
+  SendDraftRequest,
+  SendFileRequest,
   SliceOverrides,
   SlicerDraft,
 } from '../../core/models/web-slicer.model';
 import { decodeScene } from '../../shared/model-viewer/scene-decoder';
 
-/** The web slicer's drafts, the scenes the editor loads (#108) and slicing from the editor (#109). */
+/**
+ * The web slicer's drafts, the scenes the editor loads (#108), slicing from the editor (#109) and
+ * sending its project to PrintBridge (#111).
+ */
 @Injectable({ providedIn: 'root' })
 export class WebSlicerService {
   private readonly http = inject(HttpClient);
@@ -73,6 +79,19 @@ export class WebSlicerService {
 
   getSlice(id: string): Observable<EditorSlice> {
     return this.http.get<EditorSlice>(`/api/web-slicer/slices/${id}`);
+  }
+
+  /** Sends a draft's project as a new request (#111); the draft is closed. */
+  sendDraft(draftId: number, request: SendDraftRequest): Observable<PrintRequest> {
+    return this.http.post<PrintRequest>(`/api/web-slicer/drafts/${draftId}/send`, request);
+  }
+
+  /** Adds a request file's project to its request, or replaces the file with it (#111). */
+  sendFile(requestId: number, fileId: number, request: SendFileRequest): Observable<PrintRequest> {
+    return this.http.post<PrintRequest>(
+      `/api/web-slicer/requests/${requestId}/files/${fileId}/send`,
+      request,
+    );
   }
 }
 

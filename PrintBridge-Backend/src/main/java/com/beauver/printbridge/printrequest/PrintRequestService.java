@@ -161,6 +161,12 @@ public class PrintRequestService {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public PrintRequestDto create(long ownerId, NewPrintRequest input) {
+        return create(ownerId, input, this::queueForSlicing);
+    }
+
+    /** {@link #create(long, NewPrintRequest)} with what happens to the file after its analysis. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto create(long ownerId, NewPrintRequest input, AfterAnalysis afterAnalysis) {
         if (input.link() != null) {
             NewLink link = checkLink(input.link());
             PrintRequest request = transactions.call(() -> insertRequestWithLink(ownerId, input, link));
@@ -168,7 +174,7 @@ public class PrintRequestService {
         }
         ModelFileType type = checkUpload(input.file());
         PrintRequest request = transactions.call(() -> insertRequest(ownerId, input, type));
-        analyseAndQueue(newestFile(request));
+        analyse(newestFile(request), afterAnalysis);
         // A fresh upload has no slicing errors yet, so nothing admin-only to show.
         return transactions.call(() -> describe(request, false));
     }
@@ -220,6 +226,13 @@ public class PrintRequestService {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public PrintRequestDto addFile(long requestId, UploadedModel upload, int quantity, Caller caller) {
+        return addFile(requestId, upload, quantity, caller, this::queueForSlicing);
+    }
+
+    /** {@link #addFile(long, UploadedModel, int, Caller)} with what happens to the file after its analysis. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto addFile(long requestId, UploadedModel upload, int quantity, Caller caller,
+                                   AfterAnalysis afterAnalysis) {
         transactions.run(() -> checkMayAddFile(findVisible(requestId, caller), caller));
         ModelFileType type = checkUpload(upload);
         String storagePath = storage.store(upload.path(), directoryOf(requestId), type.extension());
@@ -230,8 +243,60 @@ public class PrintRequestService {
             storage.deleteFile(storagePath);
             throw e;
         }
-        analyseAndQueue(newestFile(request));
+        analyse(newestFile(request), afterAnalysis);
         return transactions.call(() -> describe(request, caller.admin()));
+    }
+
+    /**
+     * Replaces a model file of a request by a new one (#111, the web slicer's edited project): the
+     * new file gets the old one's quantity and the old one goes, like {@link #removeFile}. Same
+     * rules as adding and removing files (the owner while SUBMITTED, the admin always); the file
+     * limit doesn't count, the number of files stays the same. Not one transaction, like
+     * {@link #addFile}.
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto replaceFile(long requestId, long fileId, UploadedModel upload, Caller caller,
+                                       AfterAnalysis afterAnalysis) {
+        transactions.run(() -> {
+            PrintRequest request = findVisible(requestId, caller);
+            checkMayChangeFiles(request, caller);
+            modelFileOf(request, fileId);
+        });
+        ModelFileType type = checkUpload(upload);
+        String storagePath = storage.store(upload.path(), directoryOf(requestId), type.extension());
+        PrintRequest request;
+        try {
+            request = transactions.call(() -> swapFile(requestId, fileId, upload, type, storagePath, caller));
+        } catch (RuntimeException e) {
+            storage.deleteFile(storagePath);
+            throw e;
+        }
+        analyse(newestFile(request), afterAnalysis);
+        return transactions.call(() -> describe(request, caller.admin()));
+    }
+
+    /** Locks the request and checks again; the old file leaves the disk after the commit. */
+    private PrintRequest swapFile(long requestId, long fileId, UploadedModel upload, ModelFileType type,
+                                  String storagePath, Caller caller) {
+        PrintRequest request = requests.findLockedWithDetails(requestId)
+                .filter(r -> isVisible(r, caller))
+                .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
+        checkMayChangeFiles(request, caller);
+        RequestFile old = modelFileOf(request, fileId);
+        request.files.remove(old);
+        attach(request, upload, type, storagePath, old.quantity);
+        String oldPath = old.storagePath;
+        afterTransaction.onCommit(() -> storage.deleteFile(oldPath));
+        return request;
+    }
+
+    /** A file of the request that is a model, not a link. */
+    private static RequestFile modelFileOf(PrintRequest request, long fileId) {
+        RequestFile file = fileOf(request, fileId);
+        if (file.isLink()) {
+            throw new InvalidInputException("A link can't be replaced by a model file");
+        }
+        return file;
     }
 
     /** Locks the request, so two uploads at once can't both pass the file limit. */
@@ -274,19 +339,24 @@ public class PrintRequestService {
     }
 
     /**
-     * What happens to a file once its row is committed: the model is analysed and, when server
-     * slicing is on, queued. Neither may fail the upload: the file is stored, and a file without
-     * model details is picked up again by the startup backfill.
+     * What happens to a file once its row is committed: the model is analysed, then
+     * {@code afterAnalysis} runs (usually: queued while server slicing is on). Neither may fail the
+     * upload: the file is stored, and a file without model details is picked up again by the
+     * startup backfill.
      */
-    private void analyseAndQueue(RequestFile file) {
+    private void analyse(RequestFile file, AfterAnalysis afterAnalysis) {
         long fileId = file.id;
         try {
             modelInfo.analyze(fileId);
-            transactions.run(() -> slicing.enqueueIfEnabled(fileId));
+            afterAnalysis.run(fileId);
         } catch (RuntimeException e) {
             // For example the file was removed again while it was being analysed.
             Log.warnf(e, "Could not analyse or queue file %d after its upload", fileId);
         }
+    }
+
+    private void queueForSlicing(long fileId) {
+        transactions.run(() -> slicing.enqueueIfEnabled(fileId));
     }
 
     /**

@@ -148,6 +148,16 @@
           >
             Reset object
           </button>
+          @if (canSend()) {
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              (click)="openSendDialog()"
+              data-cy="editor-send"
+            >
+              {{ sendLabel() }}
+            </button>
+          }
         </div>
       </div>
     </div>

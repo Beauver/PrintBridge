@@ -5,6 +5,7 @@ import com.beauver.printbridge.slicing.SlicePlan;
 import com.beauver.printbridge.slicing.client.SliceResponse;
 import com.beauver.printbridge.slicing.result.SliceStatus;
 import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
+import com.beauver.printbridge.webslicer.dto.EditorSliceRequestDto;
 import com.beauver.printbridge.webslicer.dto.EditorSlotDto;
 import io.quarkus.logging.Log;
 
@@ -24,11 +25,12 @@ public class EditorSlice implements PrioritySlice {
 
     private final String id = UUID.randomUUID().toString();
     private final long ownerId;
+    private final EditorSource source;
+    private final EditorSliceRequestDto request;
     private final Path file;
     private final SlicePlan plan;
     private final Duration timeout;
     private final List<EditorPlateDto> plates;
-    private final List<EditorSlotDto> slots;
     private SliceStatus status = SliceStatus.QUEUED;
     private boolean cancelled;
     private SliceResponse response;
@@ -36,17 +38,19 @@ public class EditorSlice implements PrioritySlice {
     private Instant finishedAt;
 
     /**
-     * @param plates the editor's plates that are sliced, in the order of the project's plates
-     * @param slots  the editor's filament slots, for the price (#110)
+     * @param source  the file that was edited, so the slice is only sent with that file (#111)
+     * @param request what was sliced: the settings, the layout and the filament slots (#110, #111)
+     * @param plates  the editor's plates that are sliced, in the order of the project's plates
      */
-    public EditorSlice(long ownerId, Path file, SlicePlan plan, Duration timeout, List<EditorPlateDto> plates,
-                       List<EditorSlotDto> slots) {
+    public EditorSlice(long ownerId, EditorSource source, EditorSliceRequestDto request, Path file, SlicePlan plan,
+                       Duration timeout, List<EditorPlateDto> plates) {
         this.ownerId = ownerId;
+        this.source = source;
+        this.request = request;
         this.file = file;
         this.plan = plan;
         this.timeout = timeout;
         this.plates = List.copyOf(plates);
-        this.slots = List.copyOf(slots);
     }
 
     public String id() {
@@ -62,7 +66,15 @@ public class EditorSlice implements PrioritySlice {
     }
 
     public List<EditorSlotDto> slots() {
-        return slots;
+        return request.slots();
+    }
+
+    public EditorSource source() {
+        return source;
+    }
+
+    public EditorSliceRequestDto request() {
+        return request;
     }
 
     public synchronized SliceStatus status() {

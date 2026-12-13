@@ -1,6 +1,6 @@
 # Web slicer
 
-Issues: #105 (parent), #108 (setting, Slicer page, drafts and editor), #109 (slicing from the editor), #110 (filament slots). *Send to PrintBridge* (#111) and saving G-code (#112) follow; until then edits are not stored anywhere.
+Issues: #105 (parent), #108 (setting, Slicer page, drafts and editor), #109 (slicing from the editor), #110 (filament slots), #111 (*Send to PrintBridge*). Saving G-code (#112) follows.
 
 An editor in the browser to place, rotate and scale the objects of a model and to arrange its plates, built on the [3D preview](model-preview.md). Slicing will go through the [server slicer](server-slicing.md) (OrcaSlicer), so the web slicer needs it.
 
@@ -65,6 +65,18 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
   - An STL or another 3MF becomes a new OrcaSlicer project: one object per build item with its meshes (each with its slot as `extruder`), and the plates.
   - Plates are placed the way OrcaSlicer finds them (plate N at a fixed offset next to plate 1, 1.2 × the bed apart, in a square grid), so the slicer puts each object on the plate it is on in the editor.
 
+## Send to PrintBridge
+
+Issue #111. A primary button at the end of the toolbar saves the layout as a project 3MF and stores it in a request: **Create request** for a draft, **Save to request** for a request file (the dialog has the same title; its button is *Create request* or *Save*). The file keeps its name with `.3mf` (`part.stl` → `part.3mf`).
+
+- **From a draft:** a dialog asks for the request's name (starts as the file's name without extension), description and quantity, with the rules of *New request*. Sending creates the request with the project as its only file, closes the draft and opens the request.
+- **From a request file:** a dialog offers **Add as new file** (quantity 1) or **Replace <name>** (the project gets the file's quantity, the original file is removed and the new one is listed last). The same rules as *Add files* / *Remove*: the owner while the request is *Submitted*, the admin always. Who may do neither doesn't see the button (the API answers `409`); they can still edit and slice.
+- **What is written:** the same project as for slicing (see [Slicing](#slicing)): placements, plates (empty plates dropped, the rest renumbered, names kept), the parts' slots, and the slots' colours in the project's filaments (a project's per-filament settings follow the slot count). A project keeps its settings, painting and modifiers; an STL or plain 3MF becomes a new OrcaSlicer project. The slots' materials aren't written; a project keeps its own filament types.
+- **Slicing result:** when the last slice is finished and nothing changed since, it comes along: the file's Model card shows that result right away (as sliced with the editor's printer and profiles) and it isn't sliced again. Otherwise the file is queued for server slicing as usual, on the printer the rules pick (the plates are then placed on that printer's bed).
+- **Filaments:** with Spoolman colour selection on, each slot's Spoolman filament becomes the file's filament choice for the colours that slot printed (per plate), as if chosen with the picker. Without a slice, the file's colours are matched to the slots by colour (and type when both are known); a file without colours takes the filament of its only slot. Colours nothing matched are left to automatic matching (#76) as usual.
+- **Outside the bed:** the dialog warns how many objects stick out of the bed; sending is still allowed.
+- The new file is analysed like every upload (model details, preview). It goes through the upload checks: allowed types (`.3mf` must be allowed) and the size limit.
+
 ## Limits and errors
 
 | Case | What the user sees |
@@ -73,7 +85,9 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 | A file the model reader refuses (no geometry, broken) | "This file can't be opened in the slicer" |
 | A draft of someone else, or a request the user can't see | `404` |
 | Slicing: a printer that isn't owned or set up, a nozzle it doesn't own, a profile the slicer doesn't know, a missing infill/walls/supports, a plate listed twice, an object on a plate that doesn't exist or with an invalid place, a part on a slot that doesn't exist or listed twice, copies of one object with different slots, *Project's filaments* with another slot count | `400` with the reason, under *Slice result* |
-| Slicing: more than 20 slices a minute | `429` |
+| Slicing or sending: more than 20 a minute | `429` |
+| Sending to a request whose files the caller may no longer change | `409` "Files can only be changed while the request is submitted" |
+| Sending: the project is larger than the upload limit, or `.3mf` isn't an allowed upload type | `400` with the reason, in the dialog |
 | Slicing: the slicer can't be reached to check the profiles | `503` |
 | No WebGL, or the 3D code can't be downloaded | "Your browser can't show 3D (WebGL is off or not supported)." |
 
@@ -86,6 +100,7 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 - **3D view** (`editor-canvas.ts`): Three.js with orbit controls and a move handle (`TransformControls`, x and y only); it only renders when something changes. Clicks are told apart from drags by distance.
 - **Drafts:** `slicer_drafts` table, files under `STORAGE_PATH/drafts/<user id>/`; `DraftCleanup` (Quarkus scheduler, hourly) removes expired ones.
 
+- **Sending** (#111): `EditorSendService` writes the project with `EditorSliceService.writeForSending` (a temporary file) and hands it to `PrintRequestService` like an upload (`create`, `addFile`, `replaceFile`). What happens after the analysis is passed in (`AfterAnalysis`): `SlicingService.storeSliced` stores the editor's slice as the file's result (when its source, plates, objects and slots equal what is sent), else the file is queued; then the slots' filaments are chosen.
 - **Editor slices** (#109): kept in memory only (`EditorSliceStore`), never in the database. `PrioritySliceQueue` holds them and `SliceWorker` takes them before the `slice_results` queue. `ProjectFileWriter` writes the layout: `BambuProjectRewriter` streams a project's zip and rewrites the root model (StAX) and `model_settings.config` (DOM); `NewProjectWriter` writes a new project. `DraftCleanup` also forgets results older than an hour.
 
 ## Data
@@ -93,6 +108,6 @@ Issue #109. Left of the 3D view on wide screens (the editor page is wider than o
 - `app_settings.web_slicer_access` (V20): `OFF`, `ADMINS` or `EVERYONE`.
 - `slicer_drafts` (V20): `owner_id` (`ON DELETE CASCADE` from users), `original_filename`, `storage_path`, `file_type`, `size_bytes`, `created_at`.
 
-## Not included (in #108–#110)
+## Not included (in #108–#111)
 
-*Send to PrintBridge* (#111), saving G-code (#112). The slice result is not stored. Per-slot filament profiles (every slot uses the one chosen filament profile). Out of #105 entirely: duplicating or deleting objects, several files in one scene, a layer/G-code preview, touch-optimised controls, multi-colour painting, sending to a printer, undo.
+Saving G-code (#112). Per-slot filament profiles (every slot uses the one chosen filament profile). Editing a request file in place (sending always makes a new file), sending several drafts as one request. Infill, walls and supports chosen with a process profile only reach the sent file through its slice result; a queued file is sliced with the rules' settings. Out of #105 entirely: duplicating or deleting objects, several files in one scene, a layer/G-code preview, touch-optimised controls, multi-colour painting, sending to a printer, undo.

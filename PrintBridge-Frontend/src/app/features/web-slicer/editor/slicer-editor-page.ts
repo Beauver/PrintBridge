@@ -10,13 +10,16 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Subscription, timer } from 'rxjs';
 import { Vector3 } from 'three';
+import { AuthService } from '../../../core/auth/auth.service';
 import { errorMessage } from '../../../core/http/api-error';
 import { PreviewBed, PreviewPlate } from '../../../core/models/model-preview.model';
-import { RequestFile } from '../../../core/models/print-request.model';
+import { PrintRequest, RequestFile } from '../../../core/models/print-request.model';
 import {
+  EditorLayout,
   EditorScene,
   EditorSlice,
   EditorSliceSettings,
@@ -69,6 +72,7 @@ import {
   withPartSlot,
 } from './editor-slots';
 import { FilamentSlots, SlotChange } from './filament-slots/filament-slots';
+import { SendDialog, sendLabelFor } from './send-dialog/send-dialog';
 import { SliceResult } from './slice-result/slice-result';
 import { SliceSettings } from './slice-settings/slice-settings';
 import { HasUnsavedEdits } from './unsaved-edits.guard';
@@ -109,9 +113,8 @@ interface ObjectRow {
 /**
  * The web slicer's editor (#108): one model file, a draft of the Slicer page or a request file,
  * with its plates and objects. Objects are moved, rotated, scaled, laid flat and arranged here,
- * and the arrangement is sliced as it is (#109); nothing is stored.
+ * the arrangement is sliced as it is (#109) and sent to PrintBridge as a project (#111).
  */
-// TODO: #111 send to PrintBridge.
 @Component({
   selector: 'app-slicer-editor-page',
   imports: [RouterLink, SliceSettings, SliceResult, FilamentSlots],
@@ -124,6 +127,9 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   private readonly slicer = inject(WebSlicerService);
   private readonly requests = inject(PrintRequestsService);
   private readonly factory = inject(EDITOR_CANVAS_FACTORY);
+  private readonly auth = inject(AuthService);
+  private readonly modalService = inject(NgbModal);
+  private readonly router = inject(Router);
 
   /** Route parameters: either a draft, or a request and one of its files. */
   readonly draftId = input<string>();
@@ -153,6 +159,8 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   protected readonly error = signal<string | null>(null);
   protected readonly webGl = signal(true);
   protected readonly filename = signal<string | null>(null);
+  /** The request of the edited file; null for a draft or while it loads. */
+  private readonly request = signal<PrintRequest | null>(null);
   protected readonly objects = signal<EditorObject[]>([]);
   protected readonly plates = signal<PreviewPlate[]>([]);
   protected readonly selectedPlate = signal(1);
@@ -185,6 +193,27 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       return { kind: 'requestFile', requestId: Number(requestId), fileId: Number(fileId) };
     }
     return null;
+  });
+
+  /**
+   * Who may send (#111): everyone for a draft; for a request file whoever may change the request's
+   * files, the owner while it is submitted and the admin always (the backend checks the same).
+   */
+  protected readonly canSend = computed(() => {
+    const source = this.source();
+    if (!source || this.loading() || this.error()) {
+      return false;
+    }
+    if (source.kind === 'draft') {
+      return true;
+    }
+    const request = this.request();
+    return !!request && (this.auth.isAdmin() || request.status === 'SUBMITTED');
+  });
+
+  /** What sending does: a draft becomes a request, a request file's project goes back to its request. */
+  protected readonly sendLabel = computed(() => {
+    return sendLabelFor(this.source());
   });
 
   /** The last slice no longer matches what is on screen. */
@@ -545,15 +574,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     this.slicer
       .slice(source, {
         ...settings,
-        plates: this.plates(),
-        objects: this.placedObjects(),
-        slots: this.slots().map((slot) => {
-          return {
-            type: slot.type,
-            color: slot.color,
-            spoolmanFilamentId: slot.spoolmanFilamentId,
-          };
-        }),
+        ...this.layout(),
       })
       .subscribe({
         next: (slice) => {
@@ -622,6 +643,33 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       });
     });
     this.markEdited();
+  }
+
+  /** Opens *Create request* / *Save to request*; once sent the request opens (#111). */
+  protected openSendDialog(): void {
+    const source = this.source();
+    if (!source || !this.canSend()) {
+      return;
+    }
+    const modal = this.modalService.open(SendDialog);
+    const dialog = modal.componentInstance as SendDialog;
+    dialog.prepare(
+      source,
+      this.filename() ?? 'model',
+      this.layout(),
+      this.upToDateSliceId(),
+      this.outsideIds().size,
+    );
+    modal.result.then(
+      (request: PrintRequest) => {
+        // Sent: nothing is lost by leaving.
+        this.edited.set(false);
+        void this.router.navigate(['/requests', request.id]);
+      },
+      () => {
+        // Dismissed: nothing was sent.
+      },
+    );
   }
 
   protected addPlate(): void {
@@ -774,6 +822,25 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     });
   }
 
+  private layout(): EditorLayout {
+    return { plates: this.plates(), objects: this.placedObjects(), slots: this.sliceSlots() };
+  }
+
+  private sliceSlots(): EditorLayout['slots'] {
+    return this.slots().map((slot) => {
+      return { type: slot.type, color: slot.color, spoolmanFilamentId: slot.spoolmanFilamentId };
+    });
+  }
+
+  /** The finished slice of exactly what is on screen, so it can come along when sending. */
+  private upToDateSliceId(): string | null {
+    const slice = this.slice();
+    if (!slice || slice.status !== 'DONE' || this.outdated()) {
+      return null;
+    }
+    return slice.id;
+  }
+
   /** Every object where it is on screen, as the 3MF transform of its build item. */
   private placedObjects(): PlacedObject[] {
     return this.objects().map((object) => {
@@ -841,6 +908,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
     if (requestId && fileId) {
       this.requests.get(Number(requestId)).subscribe({
         next: (request) => {
+          this.request.set(request);
           this.filename.set(fileName(request.files, Number(fileId)));
         },
       });

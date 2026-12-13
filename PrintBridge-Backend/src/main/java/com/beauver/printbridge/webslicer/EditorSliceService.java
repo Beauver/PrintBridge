@@ -39,6 +39,7 @@ import com.beauver.printbridge.slicing.dto.ResliceChoiceDto;
 import com.beauver.printbridge.slicing.dto.SlicerProfilesDto;
 import com.beauver.printbridge.slicing.result.SliceResult;
 import com.beauver.printbridge.slicing.result.SliceStatus;
+import com.beauver.printbridge.webslicer.dto.EditorLayoutDto;
 import com.beauver.printbridge.webslicer.dto.EditorPlateDto;
 import com.beauver.printbridge.webslicer.dto.EditorPrinterDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceChoiceDto;
@@ -190,19 +191,14 @@ public class EditorSliceService {
         String process = checkProcess(request, project, printer, nozzle);
         String filament = checkFilament(request, project);
         checkProfiles(printer, nozzle, process, filament);
-        Arrangement arrangement = arrange(request, PreviewService.bed(printer));
+        Arrangement arrangement = arrange(request.plates(), request.objects(), request.slots().size(),
+                PreviewService.bed(printer));
         Map<String, String> overrides = SliceOverrides.toSettings(request.overrides());
-        Map<String, String> projectSettings = Map.of();
-        if (request.projectSettings()) {
-            projectSettings = overrides;
-        }
         List<String> projectColors = List.of();
         if (filament == null) {
             projectColors = projectColorsOf(request.slots());
         }
-        ProjectLayout layout = new ProjectLayout(arrangement.layout().bed(), arrangement.layout().plates(),
-                projectSettings, projectColors, request.slots().size());
-        Path file = writeProject(source, layout);
+        Path file = writeProject(source, slicedLayout(request, arrangement, projectColors));
         Map<String, String> processOverrides = Map.of();
         if (process != null) {
             processOverrides = overrides;
@@ -215,14 +211,78 @@ public class EditorSliceService {
         // On the printer and nozzle it was made for, a project keeps its own printer settings, also with
         // a chosen process: OrcaSlicer resolves overlapping parts differently with a loaded printer profile.
         boolean projectPrinter = CustomResliceService.ownSettingsPossible(project, printer.model(), nozzle);
-        SlicePlan plan = new SlicePlan("3mf", IntStream.rangeClosed(1, layout.plates().size()).boxed().toList(),
+        SlicePlan plan = new SlicePlan("3mf", IntStream.rangeClosed(1, arrangement.plates().size()).boxed().toList(),
                 printer.model(), nozzle, projectPrinter, process, filament, request.slots().size(),
                 processOverrides, false, null, null, profileColors);
-        EditorSlice slice = new EditorSlice(caller.id(), file, plan, slicingSettings.timeout(), arrangement.plates(),
-                request.slots());
+        EditorSlice slice = new EditorSlice(caller.id(), source, request, file, plan, slicingSettings.timeout(),
+                arrangement.plates());
         store.add(slice);
         queue.add(slice);
         return toDto(slice);
+    }
+
+    /**
+     * Writes the project the editor sends to PrintBridge (#111), with the slots' colours in the
+     * project. When {@code sliceId} is a finished slice of the caller, of this file and of exactly
+     * this layout, the file is written the way it was sliced (on that printer's bed, with its
+     * settings) and the slice comes along. Otherwise the plates are placed on the bed of the printer
+     * server slicing will use: the project's own when it is owned, else the default printer.
+     * 400 for an invalid layout, 422 for a model the editor can't open.
+     *
+     * @param sliceId the editor's last slice; {@code null} when it has none
+     */
+    public SendableProject writeForSending(EditorSource source, EditorLayoutDto layout, String sliceId,
+                                           Caller caller) {
+        List<String> projectColors = projectColorsOf(layout.slots());
+        Optional<EditorSlice> slice = matchingSlice(source, layout, sliceId, caller);
+        if (slice.isPresent()) {
+            EditorSliceRequestDto request = slice.get().request();
+            PrinterSettings printer = readyPrinter(settings.getSlicing(), request.printerId());
+            Arrangement arrangement = arrange(layout.plates(), layout.objects(), layout.slots().size(),
+                    PreviewService.bed(printer));
+            Path file = writeProject(source, slicedLayout(request, arrangement, projectColors));
+            return new SendableProject(file, slice);
+        }
+        String projectPrinter = projectOf(source).map(ProjectSettings::printerModel).orElse(null);
+        PreviewBed bed = settings.getSlicing().fitPrinter(projectPrinter).map(PreviewService::bed)
+                .orElseThrow(() -> new InvalidInputException("Set up a printer for server slicing first"));
+        Arrangement arrangement = arrange(layout.plates(), layout.objects(), layout.slots().size(), bed);
+        ProjectLayout written = new ProjectLayout(bed, arrangement.layout().plates(), Map.of(), projectColors,
+                layout.slots().size());
+        return new SendableProject(writeProject(source, written), Optional.empty());
+    }
+
+    /**
+     * The slice to send along: finished, of the caller and this file, and of the same layout. Its
+     * printer must still be one of the owned printers, so the file can be written on its bed.
+     */
+    private Optional<EditorSlice> matchingSlice(EditorSource source, EditorLayoutDto layout, String sliceId,
+                                                Caller caller) {
+        if (sliceId == null) {
+            return Optional.empty();
+        }
+        return store.findOwn(sliceId, caller.id())
+                .filter(slice -> slice.status() == SliceStatus.DONE)
+                .filter(slice -> slice.source().equals(source))
+                .filter(slice -> sameLayout(slice.request(), layout))
+                .filter(slice -> readyPrinters(settings.getSlicing()).stream()
+                        .anyMatch(printer -> printer.id() == slice.request().printerId()));
+    }
+
+    private static boolean sameLayout(EditorSliceRequestDto sliced, EditorLayoutDto layout) {
+        return sliced.plates().equals(layout.plates()) && sliced.objects().equals(layout.objects())
+                && sliced.slots().equals(layout.slots());
+    }
+
+    /** The layout as a slice writes it: with the project's own settings the overrides go into the project. */
+    private static ProjectLayout slicedLayout(EditorSliceRequestDto request, Arrangement arrangement,
+                                              List<String> projectColors) {
+        Map<String, String> projectSettings = Map.of();
+        if (request.projectSettings()) {
+            projectSettings = SliceOverrides.toSettings(request.overrides());
+        }
+        return new ProjectLayout(arrangement.layout().bed(), arrangement.layout().plates(), projectSettings,
+                projectColors, request.slots().size());
     }
 
     /** A slice of the caller; 404 for someone else's or one that is gone. */
@@ -314,9 +374,10 @@ public class EditorSliceService {
     }
 
     /** The plates with objects, in order, as a layout on {@code bed}; empty plates aren't sliced. */
-    static Arrangement arrange(EditorSliceRequestDto request, PreviewBed bed) {
+    static Arrangement arrange(List<EditorPlateDto> plates, List<PlacedObjectDto> objects, int slotCount,
+                               PreviewBed bed) {
         Map<Integer, EditorPlateDto> platesByIndex = new LinkedHashMap<>();
-        request.plates().stream()
+        plates.stream()
                 .sorted(Comparator.comparingInt(EditorPlateDto::index))
                 .forEach(plate -> {
                     if (platesByIndex.putIfAbsent(plate.index(), plate) != null) {
@@ -324,21 +385,21 @@ public class EditorSliceService {
                     }
                 });
         Map<Integer, List<LayoutObject>> objectsByPlate = new LinkedHashMap<>();
-        for (PlacedObjectDto object : request.objects()) {
+        for (PlacedObjectDto object : objects) {
             if (!platesByIndex.containsKey(object.plate())) {
                 throw new InvalidInputException("Object " + object.buildItem()
                         + " is on a plate that doesn't exist");
             }
             objectsByPlate.computeIfAbsent(object.plate(), plate -> new ArrayList<>())
                     .add(new LayoutObject(object.buildItem(), placementOf(object),
-                            partSlotsOf(object, request.slots().size())));
+                            partSlotsOf(object, slotCount)));
         }
         List<LayoutPlate> layoutPlates = new ArrayList<>();
         List<EditorPlateDto> slicedPlates = new ArrayList<>();
         for (EditorPlateDto plate : platesByIndex.values()) {
-            List<LayoutObject> objects = objectsByPlate.get(plate.index());
-            if (objects != null) {
-                layoutPlates.add(new LayoutPlate(plate.name(), objects));
+            List<LayoutObject> onPlate = objectsByPlate.get(plate.index());
+            if (onPlate != null) {
+                layoutPlates.add(new LayoutPlate(plate.name(), onPlate));
                 slicedPlates.add(plate);
             }
         }

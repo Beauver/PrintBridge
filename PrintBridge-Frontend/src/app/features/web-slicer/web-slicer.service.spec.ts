@@ -8,6 +8,7 @@ import {
   CUBE_SCENE,
   EDITOR_SLICE,
   EDITOR_SLICE_OPTIONS,
+  REQUEST,
   encodeScene,
   SLICER_PROFILES,
 } from '../../../testing/fixtures';
@@ -136,5 +137,23 @@ describe('WebSlicerService', () => {
 
     service.getSlice(EDITOR_SLICE.id).subscribe();
     http.expectOne(`/api/web-slicer/slices/${EDITOR_SLICE.id}`).flush(EDITOR_SLICE);
+  });
+
+  it('sends a draft or a request file to PrintBridge', () => {
+    const layout = { plates: CUBE_SCENE.plates, objects: [], slots: [] };
+    const draft = { name: 'Cube', description: null, quantity: 1, layout, sliceId: null };
+    service.sendDraft(5, draft).subscribe();
+    const draftPost = http.expectOne({ method: 'POST', url: '/api/web-slicer/drafts/5/send' });
+    expect(draftPost.request.body).toEqual(draft);
+    draftPost.flush(REQUEST);
+
+    const file = { mode: 'REPLACE_FILE' as const, layout, sliceId: 'abc' };
+    service.sendFile(1, 7, file).subscribe();
+    const filePost = http.expectOne({
+      method: 'POST',
+      url: '/api/web-slicer/requests/1/files/7/send',
+    });
+    expect(filePost.request.body).toEqual(file);
+    filePost.flush(REQUEST);
   });
 });

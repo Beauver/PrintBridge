@@ -3,12 +3,15 @@ package com.beauver.printbridge.webslicer;
 import com.beauver.printbridge.auth.CurrentUser;
 import com.beauver.printbridge.common.ratelimit.RateLimit;
 import com.beauver.printbridge.common.ratelimit.RateLimitKey;
+import com.beauver.printbridge.printrequest.dto.PrintRequestDto;
 import com.beauver.printbridge.printrequest.file.UploadedModel;
 import com.beauver.printbridge.slicing.dto.SlicerProfilesDto;
 import com.beauver.printbridge.user.Role;
 import com.beauver.printbridge.webslicer.dto.EditorSliceDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceOptionsDto;
 import com.beauver.printbridge.webslicer.dto.EditorSliceRequestDto;
+import com.beauver.printbridge.webslicer.dto.SendDraftRequestDto;
+import com.beauver.printbridge.webslicer.dto.SendFileRequestDto;
 import com.beauver.printbridge.webslicer.dto.SliceOverridesDto;
 import com.beauver.printbridge.webslicer.dto.SlicerDraftDto;
 import com.beauver.printbridge.webslicer.dto.WebSlicerStatusDto;
@@ -46,6 +49,9 @@ public class WebSlicerResource {
 
     @Inject
     EditorSliceService slices;
+
+    @Inject
+    EditorSendService sends;
 
     @Inject
     CurrentUser currentUser;
@@ -153,6 +159,35 @@ public class WebSlicerResource {
                               @NotNull @Valid EditorSliceRequestDto request) {
         EditorSource source = service.getFileSource(id, fileId, currentUser.caller());
         return accepted(slices.slice(source, request, currentUser.caller()));
+    }
+
+    /**
+     * Sends a draft's edited project to PrintBridge as a new request (#111); the draft is closed.
+     * 201 with the request.
+     */
+    @POST
+    @Path("/drafts/{id}/send")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @RateLimit(limit = 20, windowSeconds = 60, per = RateLimitKey.USER)
+    public Response sendDraft(@PathParam("id") long id, @NotNull @Valid SendDraftRequestDto request) {
+        return Response.status(Response.Status.CREATED)
+                .entity(sends.sendDraft(id, request, currentUser.caller()))
+                .build();
+    }
+
+    /**
+     * Sends a request file's edited project back to its request, as another file or in the file's
+     * place (#111). 409 when the caller may no longer change the request's files.
+     */
+    @POST
+    @Path("/requests/{id}/files/{fileId}/send")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @RateLimit(limit = 20, windowSeconds = 60, per = RateLimitKey.USER)
+    public PrintRequestDto sendFile(@PathParam("id") long id, @PathParam("fileId") long fileId,
+                                    @NotNull @Valid SendFileRequestDto request) {
+        return sends.sendFile(id, fileId, request, currentUser.caller());
     }
 
     /** An editor slice of the caller: waiting, running, failed or its result (#109). */
