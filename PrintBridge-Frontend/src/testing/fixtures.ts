@@ -11,6 +11,7 @@ import {
 import { Printer, Settings } from '../app/core/models/settings.model';
 import { SlicerPrinter } from '../app/core/models/slicer.model';
 import { FilamentChoice, SpoolmanFilament } from '../app/core/models/spoolman.model';
+import { EditorScene, ScenePart, SlicerDraft } from '../app/core/models/web-slicer.model';
 
 export const ADMIN: User = {
   id: 1,
@@ -164,7 +165,7 @@ export const STL_INFO: ModelInfo = {
 
 /** No printers, slicing off. */
 export const NO_SETTINGS: Settings = {
-  slicing: { enabled: false, timeoutMinutes: 10 },
+  slicing: { enabled: false, timeoutMinutes: 10, webSlicer: 'OFF' },
   defaultPrinterId: null,
   printers: [],
   uploads: { maxFiles: 10, maxFileSizeMb: 100, ceilingMb: 100 },
@@ -291,4 +292,110 @@ export const RED_FOR_WHITE: FilamentChoice = {
   gramsNeeded: 33.69,
   notEnough: false,
   source: 'MANUAL',
+};
+
+/** A cube from 0, 0, 0 to `size` on every axis: 8 corners, 12 triangles. */
+export function cubePart(size: number, color: string | null = null): ScenePart {
+  const positions: number[] = [];
+  for (const z of [0, size]) {
+    for (const y of [0, size]) {
+      for (const x of [0, size]) {
+        positions.push(x, y, z);
+      }
+    }
+  }
+  const indices = [
+    0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3,
+    5, 3, 7, 5,
+  ];
+  return { color, positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+}
+
+/** A 3MF placement that only moves: x, y, z. */
+export function movedBy(x: number, y: number, z: number): number[] {
+  return [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z];
+}
+
+/**
+ * Plate 1 "Lid" with a red 10 mm cube "Body" at 100, 100 and an unnamed 20 mm cube at 150, 100;
+ * plate 2 empty; on a 256 × 256 × 250 bed.
+ */
+export const CUBE_SCENE: EditorScene = {
+  bed: { x: 256, y: 256, z: 250 },
+  plates: [
+    { index: 1, name: 'Lid' },
+    { index: 2, name: null },
+  ],
+  objects: [
+    {
+      buildItem: 0,
+      name: 'Body',
+      plate: 1,
+      placement: movedBy(100, 100, 0),
+      parts: [cubePart(10, '#FF0000')],
+    },
+    { buildItem: 1, name: null, plate: 1, placement: movedBy(150, 100, 0), parts: [cubePart(20)] },
+  ],
+};
+
+/** Writes a scene the way the backend's `SceneEncoder` does (without the gzip). */
+export function encodeScene(scene: EditorScene): ArrayBuffer {
+  const header = {
+    bed: scene.bed,
+    plates: scene.plates,
+    objects: scene.objects.map((object) => {
+      return {
+        buildItem: object.buildItem,
+        name: object.name,
+        plate: object.plate,
+        placement: object.placement,
+        parts: object.parts.map((part) => {
+          return {
+            color: part.color,
+            vertices: part.positions.length / 3,
+            triangles: part.indices.length / 3,
+          };
+        }),
+      };
+    }),
+  };
+  let json = JSON.stringify(header);
+  while (new TextEncoder().encode(json).length % 4 !== 0) {
+    json += ' ';
+  }
+  const headerBytes = new TextEncoder().encode(json);
+  const parts = scene.objects.flatMap((object) => {
+    return object.parts;
+  });
+  const bodyLength = parts.reduce((total, part) => {
+    return total + part.positions.byteLength + part.indices.byteLength;
+  }, 0);
+  const buffer = new ArrayBuffer(8 + headerBytes.length + bodyLength);
+  const bytes = new Uint8Array(buffer);
+  bytes.set(new TextEncoder().encode('PBS1'), 0);
+  new DataView(buffer).setUint32(4, headerBytes.length, true);
+  bytes.set(headerBytes, 8);
+  let offset = 8 + headerBytes.length;
+  for (const part of parts) {
+    bytes.set(
+      new Uint8Array(part.positions.buffer, part.positions.byteOffset, part.positions.byteLength),
+      offset,
+    );
+    offset += part.positions.byteLength;
+    bytes.set(
+      new Uint8Array(part.indices.buffer, part.indices.byteOffset, part.indices.byteLength),
+      offset,
+    );
+    offset += part.indices.byteLength;
+  }
+  return buffer;
+}
+
+/** A draft of the Slicer page. */
+export const CUBE_DRAFT: SlicerDraft = {
+  id: 5,
+  filename: 'cube.3mf',
+  sizeBytes: 2048,
+  createdAt: '2026-12-13T10:00:00Z',
+  expiresAt: '2026-12-14T10:00:00Z',
 };

@@ -22,6 +22,11 @@ public class AppSettings extends PanacheEntityBase {
     @Column(name = "slicing_timeout_minutes", nullable = false)
     public int slicingTimeoutMinutes;
 
+    /** Who may use the web slicer (#108); only has effect while {@link #slicingEnabled}. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "web_slicer_access", nullable = false, length = 16)
+    public WebSlicerAccess webSlicerAccess = WebSlicerAccess.OFF;
+
     /** Used for STL files and projects made for a printer that isn't owned; {@code null} without printers. */
     @Column(name = "default_printer_id")
     public Long defaultPrinterId;

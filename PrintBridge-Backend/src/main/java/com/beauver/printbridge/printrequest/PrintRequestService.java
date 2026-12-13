@@ -865,7 +865,7 @@ public class PrintRequestService {
      * Keeps only the last path segment of the client's filename and drops control characters.
      * The name is only shown and used for downloads, never as a path on disk.
      */
-    static String sanitizeFilename(String filename) {
+    public static String sanitizeFilename(String filename) {
         String name = filename == null ? "" : filename;
         name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
         name = name.replaceAll("\\p{Cntrl}", "").trim();

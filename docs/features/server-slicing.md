@@ -22,6 +22,7 @@ The page has one tab per card (#11): *Printers*, *Slicing*, *Uploads*, [*Spoolma
 - **Status line:** whether the slicer is set up and reachable, with OrcaSlicer's version.
 - **Slice uploads on the server:** on/off. Switching it on needs at least one printer, and nozzles and profiles for every printer.
 - **Timeout per file:** whole minutes, 1–60 (default 10). Covers all plates of a file; also passed to OrcaSlicer as its per-plate limit.
+- **Web slicer:** *Off* (default), *Admins only* or *Admins and users*: who may open models in the [web slicer](web-slicer.md) (#108). Needs server slicing on; while slicing is off the web slicer is unavailable whatever this says.
 
 ## What gets sliced, and how
 
@@ -88,7 +89,7 @@ Measured on the four sample projects and an STL: 1–5 s per file, peak memory 0
 
 ## Data
 
-- `app_settings`: `slicing_enabled`, `slicing_timeout_minutes` (V5), `default_printer_id` (V6). The upload limits (V8) are described in [print requests](print-requests.md#upload-settings-adminsettings).
+- `app_settings`: `slicing_enabled`, `slicing_timeout_minutes` (V5), `default_printer_id` (V6), `web_slicer_access` (V20, #108). The upload limits (V8) are described in [print requests](print-requests.md#upload-settings-adminsettings).
 - `printers` (V6): `model` (unique, case-insensitive), `build_plate_x/y/z`, `owned_nozzles` (`NUMERIC(4,2)[]`, mm), `default_nozzle`, `process`, `filament`. V6 moved the single printer of V4/V5 (when its build plate was set) into this table as the default.
 - `slice_results` (V5, printer columns V6, custom choice V11: `custom`, `chosen_printer`, `chosen_nozzle`, `chosen_process`, `chosen_filament`; a `NULL` profile with `custom` means the project's own): one row per file (`ON DELETE CASCADE`): `status` (`QUEUED`, `RUNNING`, `DONE`, `FAILED`), `printer`, `nozzle`, `made_for_printer`, `made_for_nozzle`, `plates` (JSONB per plate: grams, seconds, filaments or OrcaSlicer's refusal), `error`, `queued_at`, `finished_at`. Only the numbers are kept; the G-code is thrown away.
 

@@ -1,9 +1,17 @@
 import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { errorMessage } from '../../../core/http/api-error';
-import { Settings, SlicingSettings } from '../../../core/models/settings.model';
+import { Settings, SlicingSettings, WebSlicerAccess } from '../../../core/models/settings.model';
 import { SlicerStatus } from '../../../core/models/slicer.model';
+import { WebSlicerAccessService } from '../../../core/web-slicer/web-slicer-access.service';
 import { SettingsService } from '../settings.service';
+
+/** Who may use the web slicer (#108), as the select offers it. */
+export const WEB_SLICER_OPTIONS: { value: WebSlicerAccess; label: string }[] = [
+  { value: 'OFF', label: 'Off' },
+  { value: 'ADMINS', label: 'Admins only' },
+  { value: 'EVERYONE', label: 'Admins and users' },
+];
 
 /** Same limits as the backend. */
 export const MIN_TIMEOUT_MINUTES = 1;
@@ -21,6 +29,7 @@ export const MAX_TIMEOUT_MINUTES = 60;
 export class SlicingSettingsCard implements OnInit {
   private readonly settingsService = inject(SettingsService);
   private readonly fb = inject(FormBuilder);
+  private readonly webSlicerAccess = inject(WebSlicerAccessService);
 
   readonly settings = input.required<SlicingSettings>();
   /** Null while it is being checked. */
@@ -38,7 +47,9 @@ export class SlicingSettingsCard implements OnInit {
         Validators.pattern(/^\d+$/),
       ],
     ],
+    webSlicer: ['OFF' as WebSlicerAccess],
   });
+  protected readonly webSlicerOptions = WEB_SLICER_OPTIONS;
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
@@ -71,6 +82,7 @@ export class SlicingSettingsCard implements OnInit {
     this.form.setValue({
       enabled: settings.enabled,
       timeoutMinutes: String(settings.timeoutMinutes),
+      webSlicer: settings.webSlicer,
     });
   }
 
@@ -87,12 +99,18 @@ export class SlicingSettingsCard implements OnInit {
     const value = this.form.getRawValue();
     this.saving.set(true);
     this.settingsService
-      .updateSlicing({ enabled: value.enabled, timeoutMinutes: Number(value.timeoutMinutes) })
+      .updateSlicing({
+        enabled: value.enabled,
+        timeoutMinutes: Number(value.timeoutMinutes),
+        webSlicer: value.webSlicer,
+      })
       .subscribe({
         next: (settings) => {
           this.saving.set(false);
           this.notice.set('Slicing settings saved.');
           this.saved.emit(settings);
+          // The navbar's Slicer link follows the new setting.
+          this.webSlicerAccess.refresh().subscribe();
         },
         error: (err: unknown) => {
           this.saving.set(false);

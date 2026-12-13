@@ -64,6 +64,22 @@
         data-cy="slicing-timeout"
       />
     </div>
+    <div class="col-sm-6">
+      <label class="form-label" for="slicing-web-slicer">Web slicer</label>
+      <select
+        id="slicing-web-slicer"
+        class="form-select"
+        formControlName="webSlicer"
+        data-cy="slicing-web-slicer"
+      >
+        @for (option of webSlicerOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+      <div class="form-text">
+        Who may open models in the Slicer to place, rotate and scale them. Needs server slicing on.
+      </div>
+    </div>
   </div>
 
   <div class="mt-3">

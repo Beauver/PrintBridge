@@ -11,7 +11,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
 
-/** Reads the preview mesh format back in tests (see {@code MeshEncoder}). */
+/** Reads the preview mesh and editor scene formats back in tests (see {@code MeshEncoder}, {@code SceneEncoder}). */
 public final class MeshFiles {
 
     private MeshFiles() {
@@ -22,6 +22,15 @@ public final class MeshFiles {
     }
 
     public static Decoded decode(byte[] bytes, boolean gzipped) {
+        return decode(bytes, gzipped, "PBM1");
+    }
+
+    /** An editor scene (#108): the same layout with another magic. */
+    public static Decoded decodeScene(byte[] bytes, boolean gzipped) {
+        return decode(bytes, gzipped, "PBS1");
+    }
+
+    private static Decoded decode(byte[] bytes, boolean gzipped, String expectedMagic) {
         try {
             byte[] raw = bytes;
             if (gzipped) {
@@ -30,8 +39,8 @@ public final class MeshFiles {
             ByteBuffer buffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
             byte[] magic = new byte[4];
             buffer.get(magic);
-            if (!new String(magic, StandardCharsets.US_ASCII).equals("PBM1")) {
-                throw new IllegalArgumentException("Not a preview mesh");
+            if (!new String(magic, StandardCharsets.US_ASCII).equals(expectedMagic)) {
+                throw new IllegalArgumentException("Not a " + expectedMagic + " file");
             }
             int length = buffer.getInt();
             byte[] header = new byte[length];

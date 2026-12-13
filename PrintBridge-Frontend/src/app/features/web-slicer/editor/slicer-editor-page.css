@@ -1,0 +1,35 @@
+/* The canvas fills this box; Three.js sizes it from here. */
+.editor-canvas {
+  height: 70vh;
+  min-height: 360px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* Absolute, so the canvas never makes its column wider than the screen while resizing. */
+.editor-canvas ::ng-deep canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Flex columns don't shrink below their content by default. */
+.editor-column {
+  min-width: 0;
+}
+
+@media (max-width: 991.98px) {
+  .editor-canvas {
+    height: 55vh;
+    min-height: 300px;
+  }
+}
+
+.object-list {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.axis-label {
+  width: 1.75rem;
+  justify-content: center;
+}

@@ -204,8 +204,29 @@ class SettingsResourceTest {
         missing.remove("enabled");
         put("slicing", missing).statusCode(400);
 
-        put("slicing", Map.of("enabled", false, "timeoutMinutes", 60)).statusCode(200)
+        Map<String, Object> noWebSlicer = TestData.slicingSettings(false);
+        noWebSlicer.remove("webSlicer");
+        put("slicing", noWebSlicer).statusCode(400);
+
+        put("slicing", Map.of("enabled", false, "timeoutMinutes", 60, "webSlicer", "OFF")).statusCode(200)
                 .body("slicing.timeoutMinutes", is(60));
+    }
+
+    @Test
+    void webSlicerNeedsServerSlicing() {
+        given().auth().oauth2(adminToken).get("/api/settings").then().body("slicing.webSlicer", is("OFF"));
+        Map<String, Object> webSlicer = TestData.slicingSettings(false);
+        webSlicer.put("webSlicer", "EVERYONE");
+        put("slicing", webSlicer).statusCode(400)
+                .body("message", is("Switch server slicing on before the web slicer"));
+
+        addPrinter(TestData.printer("Bambu Lab P1S"));
+        webSlicer.put("enabled", true);
+        webSlicer.put("webSlicer", "ADMINS");
+        put("slicing", webSlicer).statusCode(200).body("slicing.webSlicer", is("ADMINS"));
+        assertEquals(WebSlicerAccess.ADMINS, settings.getSlicing().webSlicer());
+        assertTrue(settings.getSlicing().webSlicerAvailable(true));
+        assertFalse(settings.getSlicing().webSlicerAvailable(false));
     }
 
     @Test

@@ -3,12 +3,14 @@ import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { SlicingSettings } from '../../../core/models/settings.model';
 import { SlicerStatus } from '../../../core/models/slicer.model';
+import { WebSlicerAccessService } from '../../../core/web-slicer/web-slicer-access.service';
 import { SettingsService } from '../settings.service';
 import { SlicingSettingsCard } from './slicing-settings';
 
 describe('SlicingSettingsCard', () => {
   const settingsService = { updateSlicing: vi.fn() };
-  const OFF: SlicingSettings = { enabled: false, timeoutMinutes: 10 };
+  const webSlicerAccess = { refresh: vi.fn() };
+  const OFF: SlicingSettings = { enabled: false, timeoutMinutes: 10, webSlicer: 'OFF' };
 
   function create(settings: SlicingSettings = OFF, status: SlicerStatus | null = null) {
     const fixture = TestBed.createComponent(SlicingSettingsCard);
@@ -22,7 +24,10 @@ describe('SlicingSettingsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     TestBed.configureTestingModule({
-      providers: [{ provide: SettingsService, useValue: settingsService }],
+      providers: [
+        { provide: SettingsService, useValue: settingsService },
+        { provide: WebSlicerAccessService, useValue: webSlicerAccess },
+      ],
     });
   });
 
@@ -62,22 +67,35 @@ describe('SlicingSettingsCard', () => {
     });
   });
 
-  it('saves on/off and the timeout', () => {
-    const card = create({ enabled: true, timeoutMinutes: 20 });
+  it('saves on/off, the timeout and the web slicer', () => {
+    const card = create({ enabled: true, timeoutMinutes: 20, webSlicer: 'ADMINS' });
+    expect(card['form'].getRawValue().webSlicer).toBe('ADMINS');
     const saved = vi.fn();
     card.saved.subscribe(saved);
-    const response = { slicing: { enabled: false, timeoutMinutes: 30 } };
+    const response = { slicing: { enabled: true, timeoutMinutes: 30, webSlicer: 'EVERYONE' } };
     settingsService.updateSlicing.mockReturnValue(of(response));
+    webSlicerAccess.refresh.mockReturnValue(of(true));
 
-    card['form'].setValue({ enabled: false, timeoutMinutes: '30' });
+    card['form'].setValue({ enabled: true, timeoutMinutes: '30', webSlicer: 'EVERYONE' });
     card['save']();
 
     expect(settingsService.updateSlicing).toHaveBeenCalledWith({
-      enabled: false,
+      enabled: true,
       timeoutMinutes: 30,
+      webSlicer: 'EVERYONE',
     });
     expect(saved).toHaveBeenCalledWith(response);
     expect(card['notice']()).toBe('Slicing settings saved.');
+    // The navbar's Slicer link follows the setting.
+    expect(webSlicerAccess.refresh).toHaveBeenCalled();
+  });
+
+  it('offers who may use the web slicer', () => {
+    expect(
+      create()['webSlicerOptions'].map((option) => {
+        return option.label;
+      }),
+    ).toEqual(['Off', 'Admins only', 'Admins and users']);
   });
 
   it('checks the timeout before saving', () => {

@@ -11,6 +11,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { FilamentInfo, ModelInfo, PlateInfo } from '../../../../core/models/model-info.model';
 import { PreviewColor } from '../../../../core/models/model-preview.model';
+import { WebSlicerAccessService } from '../../../../core/web-slicer/web-slicer-access.service';
 import {
   ColorSlot,
   FilamentChoice,
@@ -44,6 +45,7 @@ import {
 })
 export class ModelInfoCard implements OnInit {
   private readonly previewService = inject(ModelPreviewService);
+  private readonly webSlicer = inject(WebSlicerAccessService);
 
   readonly info = input.required<ModelInfo>();
   /** The request and file this is about, for the 3D preview and plate images. */
@@ -316,6 +318,15 @@ export class ModelInfoCard implements OnInit {
       return null;
     }
     return slicing.error;
+  });
+
+  /** "Open in slicer" (#108): while the web slicer is available, for files that could be read. */
+  protected readonly canOpenInSlicer = computed(() => {
+    return this.webSlicer.available() && this.info().status === 'ANALYZED';
+  });
+
+  protected readonly slicerLink = computed(() => {
+    return ['/slicer/requests', this.requestId(), 'files', this.fileId()];
   });
 
   protected readonly canReslice = computed(() => {

@@ -10,6 +10,7 @@ import com.beauver.printbridge.modelinfo.dto.PlateDto;
 import com.beauver.printbridge.settings.printer.BuildPlate;
 import com.beauver.printbridge.settings.printer.PrinterSettings;
 import com.beauver.printbridge.settings.SlicingSettings;
+import com.beauver.printbridge.settings.WebSlicerAccess;
 import com.beauver.printbridge.slicing.result.SliceResult;
 import com.beauver.printbridge.slicing.result.SliceStatus;
 import com.beauver.printbridge.slicing.result.SlicedPlate;
@@ -32,7 +33,8 @@ class ModelDetailsCalculatorTest {
     }
     static final PrinterSettings P1S = printer(1, "Bambu Lab P1S", new BuildPlate(256, 256, 250));
     static final PrinterSettings MINI = printer(2, "Bambu Lab A1 mini", new BuildPlate(180, 180, 180));
-    static final SlicingSettings SETTINGS = new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, MINI), P1S);
+    static final SlicingSettings SETTINGS =
+            new SlicingSettings(true, Duration.ofMinutes(10), List.of(P1S, MINI), P1S, WebSlicerAccess.OFF);
     static final ModelDetailsCalculator.Context USER = new ModelDetailsCalculator.Context(SETTINGS, false);
     static final ModelDetailsCalculator.Context ADMIN = new ModelDetailsCalculator.Context(SETTINGS, true);
     static final Dimensions SMALL = new Dimensions(10, 10, 10);
@@ -232,7 +234,7 @@ class ModelDetailsCalculatorTest {
     @Test
     void noFitCheckWithoutPrinters() {
         ModelDetailsCalculator.Context noPlate = new ModelDetailsCalculator.Context(
-                new SlicingSettings(false, Duration.ofMinutes(10), List.of(), null), false);
+                new SlicingSettings(false, Duration.ofMinutes(10), List.of(), null, WebSlicerAccess.OFF), false);
 
         ModelInfoDto dto = describe(analyzed(plate(1, new Dimensions(999, 999, 999), null, null)), null, noPlate);
 

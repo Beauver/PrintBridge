@@ -42,6 +42,15 @@
         Re-slice with…
       </button>
     }
+    @if (canOpenInSlicer()) {
+      <a
+        class="btn btn-sm btn-outline-secondary"
+        [routerLink]="slicerLink()"
+        data-cy="model-info-open-in-slicer"
+      >
+        Open in slicer
+      </a>
+    }
   </div>
   @if (open()) {
     <div class="card-body" data-cy="model-info-body">

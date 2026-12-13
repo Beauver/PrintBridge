@@ -57,21 +57,32 @@ public class PreviewService {
     /** The encoded mesh of a request file, on the bed of the printer its fit check uses. */
     public byte[] ofFile(long requestId, long fileId, Caller caller) {
         StoredFile file = requests.file(requestId, fileId, caller);
-        String slicedFor = slicing.find(fileId)
-                .filter(result -> result.status == SliceStatus.DONE)
-                .map(result -> result.printer)
-                .orElse(null);
-        PreviewBed bed = settings.getSlicing().fitPrinter(slicedFor).map(PreviewService::bed).orElse(null);
-        return encode(file.path(), typeOf(file), bed);
+        return encode(file.path(), typeOf(file), fileBed(fileId));
     }
 
     /** The encoded mesh of a file that isn't uploaded yet, on the default printer's bed. Nothing is stored. */
     public byte[] ofUpload(UploadedModel upload) {
         ModelFileType type = requests.checkUpload(upload);
-        PreviewBed bed = Optional.ofNullable(settings.getSlicing().defaultPrinter())
+        return encode(upload.path(), type, defaultBed());
+    }
+
+    /**
+     * The bed a request file is shown on: of the printer it was sliced for while that is still
+     * owned, else the default printer's; {@code null} without printers.
+     */
+    public PreviewBed fileBed(long fileId) {
+        String slicedFor = slicing.find(fileId)
+                .filter(result -> result.status == SliceStatus.DONE)
+                .map(result -> result.printer)
+                .orElse(null);
+        return settings.getSlicing().fitPrinter(slicedFor).map(PreviewService::bed).orElse(null);
+    }
+
+    /** The default printer's bed; {@code null} without printers. */
+    public PreviewBed defaultBed() {
+        return Optional.ofNullable(settings.getSlicing().defaultPrinter())
                 .map(PreviewService::bed)
                 .orElse(null);
-        return encode(upload.path(), type, bed);
     }
 
     /** The PNG Bambu Studio / OrcaSlicer saved of a plate. */
@@ -97,7 +108,7 @@ public class PreviewService {
     }
 
     /** Stored files keep the type's extension (see {@code PrintRequestService#create}). */
-    private static ModelFileType typeOf(StoredFile file) {
+    public static ModelFileType typeOf(StoredFile file) {
         String name = file.path().getFileName().toString();
         return ModelFileType.fromExtension(name.substring(name.lastIndexOf('.') + 1))
                 .orElseThrow(() -> new UnprocessableContentException(NOT_AVAILABLE));

@@ -16,6 +16,21 @@ public final class Transform {
         this.m = m;
     }
 
+    /** Leaves every point where it is. */
+    public static Transform identity() {
+        return IDENTITY;
+    }
+
+    /** Moves every point by x, y, z. */
+    public static Transform translation(double x, double y, double z) {
+        return new Transform(new double[]{1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z});
+    }
+
+    /** The 12 numbers in 3MF order (see the class comment); a copy. */
+    public double[] values() {
+        return m.clone();
+    }
+
     /** Parses the attribute value; a missing attribute means identity. */
     public static Transform parse(String value) throws ModelAnalysisException {
         if (value == null || value.isBlank()) {

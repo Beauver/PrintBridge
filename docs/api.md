@@ -113,17 +113,32 @@ Upload errors (`400 {message}`): `Only .stl, .3mf files are allowed`, `The file 
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/settings` | – | `200 {slicing: {enabled, timeoutMinutes}, defaultPrinterId, printers: [{id, model, buildPlate: {x, y, z}, ownedNozzles, defaultNozzle, process, filament}], uploads: {maxFiles, maxFileSizeMb, ceilingMb}, spoolman: {enabled, colorSelection, prices, autoMatch, matchTolerance, notEnoughMessage, noMatchMessage}, pricing: {currency, markup, pricePer100Grams}}` (`notEnoughMessage` and `noMatchMessage` with the default filled in) |
+| GET | `/settings` | – | `200 {slicing: {enabled, timeoutMinutes, webSlicer}, defaultPrinterId, printers: [{id, model, buildPlate: {x, y, z}, ownedNozzles, defaultNozzle, process, filament}], uploads: {maxFiles, maxFileSizeMb, ceilingMb}, spoolman: {enabled, colorSelection, prices, autoMatch, matchTolerance, notEnoughMessage, noMatchMessage}, pricing: {currency, markup, pricePer100Grams}}` (`notEnoughMessage` and `noMatchMessage` with the default filled in) |
 | PUT | `/settings/pricing` | `{currency (ISO 4217, any case; stored upper case, #75), markup (0.01–100), pricePer100Grams (0–1000)}`, at most 2 decimals each (#72) | `200` settings; `400` invalid or unknown currency |
 | PUT | `/settings/spoolman` | `{enabled, colorSelection, prices, autoMatch, matchTolerance (1–100), notEnoughMessage, noMatchMessage}` (#11, `prices` #72, matching #76); switching on needs `SPOOLMAN_URL`, colour selection and prices need `enabled`, `autoMatch` needs `colorSelection`; texts optional, max 300; `notEnoughMessage` optional, max 300, empty or the default = the default text | `200` settings; `400` invalid |
 | PUT | `/settings/uploads` | `{maxFiles (1–50), maxFileSizeMb (1 up to the ceiling UPLOAD_MAX_SIZE_MB)}` | `200` settings; `400` invalid |
-| PUT | `/settings/slicing` | `{enabled, timeoutMinutes (1–60)}`; switching on needs at least one printer, with nozzles and profiles for every printer | `200` settings; `400` invalid |
+| PUT | `/settings/slicing` | `{enabled, timeoutMinutes (1–60), webSlicer (`OFF`, `ADMINS`, `EVERYONE`; #108)}`; switching on needs at least one printer, with nozzles and profiles for every printer; `webSlicer` other than `OFF` needs `enabled` | `200` settings; `400` invalid |
 | POST | `/settings/printers` | `{model, buildPlate: {x, y, z} (whole mm 1–2000), ownedNozzles, defaultNozzle, process, filament}`; the default nozzle must be owned; while slicing is on, nozzles and profiles are required. The first printer becomes the default | `201` settings; `400` invalid; `409` model already added |
 | PUT | `/settings/printers/{id}` | same as POST | `200` settings; `400`; `404`; `409` |
 | DELETE | `/settings/printers/{id}` | – | `200` settings (the oldest remaining printer becomes the default); `404`; `409` last printer while slicing is on |
 | PUT | `/settings/printers/{id}/default` | – | `200` settings; `404` |
 
 Switching slicing off drops queued jobs.
+
+## Web slicer (logged in)
+
+Issue #108, see [web slicer](features/web-slicer.md). Except `status` and closing a draft, every endpoint answers `403 {message: "The web slicer is not available"}` while server slicing is off or the setting doesn't include the caller's role.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/web-slicer/status` | – | `200 {available}` for the caller |
+| GET | `/web-slicer/drafts` | – | `200 [{id, filename, sizeBytes, createdAt, expiresAt}]`, the caller's own, newest first |
+| POST | `/web-slicer/drafts` | `multipart/form-data`: `file` | `201` draft; `400` the same upload errors as a request upload; `409` already 3 drafts open. Rate limited per user (20 a minute) |
+| DELETE | `/web-slicer/drafts/{id}` | – | `204`; `404` unknown or not yours. Also works while the web slicer is off |
+| GET | `/web-slicer/drafts/{id}/scene` | – | `200` editor scene (`application/vnd.printbridge.scene`, gzipped, see below) on the default printer's bed; `404`; `422` "This model is too detailed for the slicer" / "This file can't be opened in the slicer" |
+| GET | `/web-slicer/requests/{id}/files/{fileId}/scene` | – | `200` editor scene of a request file, for whoever may download it, on the bed its preview uses; `404`; `422` as above |
+
+The scene has the preview mesh's layout (`MeshEncoder`) with magic `PBS1` and a header `{bed, plates: [{index, name}], objects: [{buildItem, name, plate, placement, parts: [{color, vertices, triangles}]}]}`: one object per build item, its parts in the object's own coordinates, `placement` the 3MF transform (12 numbers, row vectors) that puts it on the bed. The arrays follow per part of every object, in order.
 
 ## Spoolman
 

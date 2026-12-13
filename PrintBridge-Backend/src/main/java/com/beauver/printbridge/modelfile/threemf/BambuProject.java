@@ -52,6 +52,8 @@ final class BambuProject {
     /** Part types per object and part id; parts that aren't listed count as normal. */
     private final Map<Integer, Map<Integer, String>> partTypes = new HashMap<>();
     private final Map<Integer, SlicedPlate> sliced = new HashMap<>();
+    /** The name the slicer shows per object. */
+    private final Map<Integer, String> objectNames = new HashMap<>();
     private List<Filament> filaments = List.of();
     private Optional<ProjectSettings> settings = Optional.empty();
 
@@ -93,6 +95,11 @@ final class BambuProject {
     /** Sliced data of a plate, if the project was sliced (and saved) with that plate. */
     Optional<SlicedPlate> sliced(int plateIndex) {
         return Optional.ofNullable(sliced.get(plateIndex));
+    }
+
+    /** The object's name as the slicer shows it; {@code null} when it has none. */
+    String nameOf(int objectId) {
+        return objectNames.get(objectId);
     }
 
     /** Only normal parts are printed as the model; modifiers, negative parts and support blockers aren't. */
@@ -216,6 +223,8 @@ final class BambuProject {
                         } else if (key.equals("plater_name")) {
                             plateName = value;
                         }
+                    } else if (objectId != null && partId == null && key.equals("name")) {
+                        objectNames.put(objectId, SlicerText.clean(value));
                     } else if (objectId != null && key.equals("extruder")
                             && (partId == null || isPrintedPart(objectId, partId))) {
                         int extruder = SlicerText.extruder(value);

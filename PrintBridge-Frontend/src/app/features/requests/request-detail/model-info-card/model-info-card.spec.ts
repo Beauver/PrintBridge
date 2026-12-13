@@ -9,6 +9,7 @@ import { ModelPreviewService } from '../../model-preview.service';
 import { FilamentChoice, FilamentChoiceInput } from '../../../../core/models/spoolman.model';
 import { RED_FOR_WHITE } from '../../../../../testing/fixtures';
 import { SpoolmanFilamentsService } from '../../spoolman-filaments.service';
+import { WebSlicerAccessService } from '../../../../core/web-slicer/web-slicer-access.service';
 import { ModelInfoCard } from './model-info-card';
 
 describe('ModelInfoCard', () => {
@@ -56,8 +57,11 @@ describe('ModelInfoCard', () => {
 
   const previewService = { fileMesh: vi.fn(), thumbnail: vi.fn() };
 
+  const webSlicer = { available: signal(false) };
+
   beforeEach(() => {
     vi.clearAllMocks();
+    webSlicer.available.set(false);
     previewService.thumbnail.mockReturnValue(
       throwError(() => {
         return new Error('No image');
@@ -67,6 +71,7 @@ describe('ModelInfoCard', () => {
       providers: [
         provideRouter([]),
         { provide: ModelPreviewService, useValue: previewService },
+        { provide: WebSlicerAccessService, useValue: webSlicer },
         {
           provide: SpoolmanFilamentsService,
           useValue: { filaments: signal(null), loading: signal(false), error: signal(null) },
@@ -245,6 +250,17 @@ describe('ModelInfoCard', () => {
       expect(withEmitted).toHaveBeenCalled();
       expect(create(BAMBU, false)['canReslice']()).toBe(false);
       expect(create(STL_INFO, true)['canReslice']()).toBe(false);
+    });
+
+    it('opens the file in the web slicer while it is available (#108)', () => {
+      expect(create(STL_INFO)['canOpenInSlicer']()).toBe(false);
+
+      webSlicer.available.set(true);
+      const card = create(STL_INFO);
+
+      expect(card['canOpenInSlicer']()).toBe(true);
+      expect(card['slicerLink']()).toEqual(['/slicer/requests', 4, 'files', 7]);
+      expect(create({ ...STL_INFO, status: 'FAILED' })['canOpenInSlicer']()).toBe(false);
     });
 
     it('shows why slicing failed', () => {
