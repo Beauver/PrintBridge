@@ -87,9 +87,17 @@ class ProjectFileWriterTest {
             Matcher transform = TRANSFORM.matcher(item.group());
             assertTrue(objectId.find() && transform.find());
             String[] numbers = transform.group(1).split(" ");
-            items.add(objectId.group(1) + "@" + Double.parseDouble(numbers[9]) + "," + Double.parseDouble(numbers[10]));
+            items.add(objectId.group(1) + "@" + number(numbers[9]) + "," + number(numbers[10]));
         }
         return items;
+    }
+
+    private static double number(String text) {
+        try {
+            return Double.parseDouble(text);
+        } catch (NumberFormatException e) {
+            return fail("Not a number in a transform: " + text);
+        }
     }
 
     private EditorScene readBack(Path file, PreviewBed bed) throws ModelAnalysisException {

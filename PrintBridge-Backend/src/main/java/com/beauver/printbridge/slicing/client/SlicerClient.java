@@ -140,6 +140,15 @@ public class SlicerClient {
                 .isPresent();
     }
 
+    /** The plate number of a G-code entry; its 1–3 digits always fit, but the slicer's answer is checked. */
+    private static int plateIndex(String digits) throws IOException {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            throw new IOException("Invalid G-code entry in the slicer's answer", e);
+        }
+    }
+
     private GcodeSlice unpack(Path zip, Path directory) throws IOException {
         SliceResponse response = null;
         Map<Integer, Path> plates = new HashMap<>();
@@ -151,7 +160,7 @@ public class SlicerClient {
                     response = objectMapper.readValue(in.readAllBytes(), SliceResponse.class);
                 } else if (plate.matches()) {
                     // The name is checked above, so nothing from the answer becomes part of a path.
-                    int index = Integer.parseInt(plate.group(1));
+                    int index = plateIndex(plate.group(1));
                     Path target = directory.resolve("plate_" + index + ".gcode");
                     Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
                     plates.put(index, target);
