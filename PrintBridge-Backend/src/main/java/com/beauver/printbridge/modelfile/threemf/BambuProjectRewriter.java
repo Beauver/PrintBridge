@@ -316,8 +316,7 @@ public final class BambuProjectRewriter {
         resizeFilaments(settings, layout.filamentSlots());
         layout.projectSettings().forEach(settings::put);
         if (!layout.filamentColors().isEmpty()) {
-            ArrayNode colors = settings.putArray("filament_colour");
-            layout.filamentColors().forEach(colors::add);
+            layout.filamentColors().forEach(settings.putArray("filament_colour")::add);
         }
         out.write(JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(settings));
     }
