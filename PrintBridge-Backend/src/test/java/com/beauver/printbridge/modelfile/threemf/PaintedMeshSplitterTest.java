@@ -31,7 +31,7 @@ class PaintedMeshSplitterTest {
         List<String> result = new ArrayList<>();
         float[] positions = region.positions();
         int[] indices = region.indices();
-        for (int i = 0; i < indices.length; i += 3) {
+        for (int i = 0; i + 2 < indices.length; i += 3) {
             List<String> corners = new ArrayList<>();
             for (int corner = 0; corner < 3; corner++) {
                 int offset = indices[i + corner] * 3;
