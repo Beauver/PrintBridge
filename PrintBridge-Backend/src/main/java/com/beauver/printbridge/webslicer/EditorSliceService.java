@@ -16,6 +16,7 @@ import com.beauver.printbridge.modelfile.project.LayoutObject;
 import com.beauver.printbridge.modelfile.project.LayoutPlate;
 import com.beauver.printbridge.modelfile.project.ProjectFileWriter;
 import com.beauver.printbridge.modelfile.project.ProjectLayout;
+import com.beauver.printbridge.modelfile.project.SourceKind;
 import com.beauver.printbridge.modelfile.threemf.ProjectSettings;
 import com.beauver.printbridge.modelinfo.ModelInfoStatus;
 import com.beauver.printbridge.modelinfo.WeightKind;
@@ -324,7 +325,7 @@ public class EditorSliceService {
 
     /** The project's saved settings: only Bambu Studio / OrcaSlicer projects, as the slicing rules read them. */
     private Optional<ProjectSettings> projectOf(EditorSource source) {
-        if (!writer.isProject(source.path(), source.type())) {
+        if (writer.getSourceKind(source.path(), source.type()) != SourceKind.SLICER_PROJECT) {
             return Optional.empty();
         }
         return ProjectSettings.read(source.path());

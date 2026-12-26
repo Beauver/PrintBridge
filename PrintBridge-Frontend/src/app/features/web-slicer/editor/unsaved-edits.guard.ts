@@ -9,8 +9,11 @@ export interface HasUnsavedEdits {
 
 export const LEAVE_WITH_EDITS = 'Leave the slicer? Your changes to the layout are not saved.';
 
-/** Asks before leaving a page with edits that aren't saved (the editor of #108). */
-export const unsavedEditsGuard: CanDeactivateFn<HasUnsavedEdits> = (page) => {
+/**
+ * Whether the page may be left: asks while it has edits that aren't saved (the editor of #108).
+ * Must run in an injection context.
+ */
+export function mayLeaveWithEdits(page: HasUnsavedEdits): boolean {
   if (!page.hasUnsavedEdits()) {
     return true;
   }
@@ -19,4 +22,7 @@ export const unsavedEditsGuard: CanDeactivateFn<HasUnsavedEdits> = (page) => {
     return true;
   }
   return view.confirm(LEAVE_WITH_EDITS);
-};
+}
+
+/** Route guard for the pages with edits that would be lost. */
+export const unsavedEditsGuard: CanDeactivateFn<HasUnsavedEdits> = mayLeaveWithEdits;

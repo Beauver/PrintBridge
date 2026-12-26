@@ -1,7 +1,11 @@
 import { DOCUMENT } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
-import { HasUnsavedEdits, LEAVE_WITH_EDITS, unsavedEditsGuard } from './unsaved-edits.guard';
+import {
+  HasUnsavedEdits,
+  LEAVE_WITH_EDITS,
+  mayLeaveWithEdits,
+  unsavedEditsGuard,
+} from './unsaved-edits.guard';
 
 describe('unsavedEditsGuard', () => {
   const confirm = vi.fn();
@@ -20,14 +24,13 @@ describe('unsavedEditsGuard', () => {
       },
     };
     return TestBed.runInInjectionContext(() => {
-      return unsavedEditsGuard(
-        page,
-        {} as ActivatedRouteSnapshot,
-        {} as RouterStateSnapshot,
-        {} as RouterStateSnapshot,
-      );
+      return mayLeaveWithEdits(page);
     });
   }
+
+  it('is the route guard', () => {
+    expect(unsavedEditsGuard).toBe(mayLeaveWithEdits);
+  });
 
   it('lets the user leave without edits', () => {
     expect(run(false)).toBe(true);

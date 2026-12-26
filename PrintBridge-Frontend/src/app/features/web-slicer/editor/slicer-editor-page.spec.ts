@@ -46,12 +46,23 @@ describe('SlicerEditorPage', () => {
   const requests = { get: vi.fn() };
   const auth = { isAdmin: signal(false) };
   const dialog = { prepare: vi.fn() };
-  let modalResult: Promise<unknown>;
+  /**
+   * The send dialog's result: the request it sent, or null when it is dismissed. The promise is
+   * only made when the dialog opens, so a dismissal no test opens isn't an unhandled rejection.
+   */
+  let sentRequest: unknown = null;
   const modalService = {
     open: vi.fn().mockImplementation(() => {
-      return { componentInstance: dialog, result: modalResult };
+      return { componentInstance: dialog, result: dialogResult() };
     }),
   };
+
+  function dialogResult(): Promise<unknown> {
+    if (sentRequest === null) {
+      return Promise.reject(new Error('dismissed'));
+    }
+    return Promise.resolve(sentRequest);
+  }
   let canvas: {
     load: ReturnType<typeof vi.fn>;
     show: ReturnType<typeof vi.fn>;
@@ -91,7 +102,7 @@ describe('SlicerEditorPage', () => {
     slicer.slice.mockReturnValue(of(EDITOR_SLICE));
     requests.get.mockReturnValue(of(REQUEST));
     auth.isAdmin.set(false);
-    modalResult = Promise.reject(new Error('dismissed'));
+    sentRequest = null;
     canvas = {
       load: vi.fn(),
       show: vi.fn(),
@@ -672,7 +683,7 @@ describe('SlicerEditorPage', () => {
     expect(editor['sendLabel']()).toBe('Create request');
     editor['startSlice'](settings);
     editor['onCanvasMoved'](0, 300, 100);
-    modalResult = Promise.resolve(REQUEST);
+    sentRequest = REQUEST;
 
     editor['openSendDialog']();
     await fixture.whenStable();

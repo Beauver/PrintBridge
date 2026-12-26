@@ -87,9 +87,17 @@ class ProjectFileWriterTest {
             Matcher transform = TRANSFORM.matcher(item.group());
             assertTrue(objectId.find() && transform.find());
             String[] numbers = transform.group(1).split(" ");
-            items.add(objectId.group(1) + "@" + Double.parseDouble(numbers[9]) + "," + Double.parseDouble(numbers[10]));
+            items.add(objectId.group(1) + "@" + number(numbers[9]) + "," + number(numbers[10]));
         }
         return items;
+    }
+
+    private static double number(String text) {
+        try {
+            return Double.parseDouble(text);
+        } catch (NumberFormatException e) {
+            return fail("Not a number in a transform: " + text);
+        }
     }
 
     private EditorScene readBack(Path file, PreviewBed bed) throws ModelAnalysisException {
@@ -212,7 +220,7 @@ class ProjectFileWriterTest {
 
         Path file = write("cube.stl", ModelFiles.cubeStl(10), layout);
 
-        assertTrue(writer.isProject(file, ModelFileType.THREE_MF));
+        assertEquals(SourceKind.SLICER_PROJECT, writer.getSourceKind(file, ModelFileType.THREE_MF));
         assertTrue(entry(file, "3D/3dmodel.model").contains("BambuStudio:3mfVersion"));
         assertTrue(entry(file, "Metadata/model_settings.config").contains("Only &lt;one&gt;"));
         assertEquals(List.of("2@128.0,128.0"), items(entry(file, "3D/3dmodel.model")));
@@ -270,6 +278,9 @@ class ProjectFileWriterTest {
                     target, 10);
         });
         assertThrows(ModelAnalysisException.class, () -> write("broken.3mf", ModelFiles.zip("nothing.txt"), layout));
-        assertFalse(writer.isProject(dir.resolve("missing.3mf"), ModelFileType.THREE_MF));
+        assertEquals(SourceKind.PLAIN_MODEL,
+                writer.getSourceKind(dir.resolve("missing.3mf"), ModelFileType.THREE_MF));
+        assertEquals(SourceKind.PLAIN_MODEL,
+                writer.getSourceKind(ModelFiles.write(dir, "plain.stl", ModelFiles.cubeStl(10)), ModelFileType.STL));
     }
 }
