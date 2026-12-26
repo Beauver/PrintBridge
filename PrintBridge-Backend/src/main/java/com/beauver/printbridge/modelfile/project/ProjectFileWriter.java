@@ -29,7 +29,7 @@ public class ProjectFileWriter {
     public void write(Path source, ModelFileType type, ProjectLayout layout, Path target, long maxTriangles)
             throws ModelAnalysisException {
         try {
-            if (isProject(source, type)) {
+            if (getSourceKind(source, type) == SourceKind.SLICER_PROJECT) {
                 BambuProjectRewriter.rewrite(source, layout, target);
             } else {
                 NewProjectWriter.write(reader.read(source, type, null, maxTriangles), layout, target);
@@ -41,8 +41,11 @@ public class ProjectFileWriter {
         }
     }
 
-    /** Whether the file is a Bambu Studio / OrcaSlicer project (rewritten rather than made anew). */
-    public boolean isProject(Path source, ModelFileType type) {
-        return type == ModelFileType.THREE_MF && BambuProjectRewriter.canRewrite(source);
+    /** Whether the file is a slicer project (rewritten) or a plain model (made into a new project). */
+    public SourceKind getSourceKind(Path source, ModelFileType type) {
+        if (type == ModelFileType.THREE_MF && BambuProjectRewriter.canRewrite(source)) {
+            return SourceKind.SLICER_PROJECT;
+        }
+        return SourceKind.PLAIN_MODEL;
     }
 }

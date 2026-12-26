@@ -212,7 +212,7 @@ class ProjectFileWriterTest {
 
         Path file = write("cube.stl", ModelFiles.cubeStl(10), layout);
 
-        assertTrue(writer.isProject(file, ModelFileType.THREE_MF));
+        assertEquals(SourceKind.SLICER_PROJECT, writer.getSourceKind(file, ModelFileType.THREE_MF));
         assertTrue(entry(file, "3D/3dmodel.model").contains("BambuStudio:3mfVersion"));
         assertTrue(entry(file, "Metadata/model_settings.config").contains("Only &lt;one&gt;"));
         assertEquals(List.of("2@128.0,128.0"), items(entry(file, "3D/3dmodel.model")));
@@ -270,6 +270,9 @@ class ProjectFileWriterTest {
                     target, 10);
         });
         assertThrows(ModelAnalysisException.class, () -> write("broken.3mf", ModelFiles.zip("nothing.txt"), layout));
-        assertFalse(writer.isProject(dir.resolve("missing.3mf"), ModelFileType.THREE_MF));
+        assertEquals(SourceKind.PLAIN_MODEL,
+                writer.getSourceKind(dir.resolve("missing.3mf"), ModelFileType.THREE_MF));
+        assertEquals(SourceKind.PLAIN_MODEL,
+                writer.getSourceKind(ModelFiles.write(dir, "plain.stl", ModelFiles.cubeStl(10)), ModelFileType.STL));
     }
 }
