@@ -10,6 +10,7 @@ import {
   CUBE_DRAFT,
   CUBE_SCENE,
   cubePart,
+  paintedCubePart,
   EDITOR_SLICE,
   EDITOR_SLICE_OPTIONS,
   REQUEST,
@@ -559,6 +560,37 @@ describe('SlicerEditorPage', () => {
 
     expect(editor['slots']()).toHaveLength(2);
     expect(editor['objects']()[1].parts).toEqual([{ part: 1, slot: 2 }]);
+  });
+
+  it('colours painted meshes with their own slot and keeps the slots the painting uses', async () => {
+    slicer.getDraftScene.mockReturnValue(
+      of({
+        ...CUBE_SCENE,
+        objects: [{ ...CUBE_SCENE.objects[0], parts: [cubePart(10), paintedCubePart(10, 1, 2)] }],
+      }),
+    );
+    const fixture = await open();
+    const editor = page(fixture);
+    editor['changeSlot']({
+      slot: 2,
+      value: { type: 'PETG', color: '#00FF00', spoolmanFilamentId: null, name: null },
+    });
+    editor['addSlot']();
+    fixture.detectChanges();
+
+    expect(canvas.show.mock.lastCall?.[1][0].colors).toEqual(['#FF0000', '#00FF00']);
+    expect(editor['paintedUpTo']()).toBe(2);
+
+    editor['removeSlot'](2);
+    expect(editor['slots']()).toHaveLength(3);
+    editor['removeSlot'](3);
+    expect(editor['slots']()).toHaveLength(2);
+
+    // A part's new slot doesn't change its painting.
+    editor['selectObject'](0);
+    editor['setPartSlot'](1, '2');
+    fixture.detectChanges();
+    expect(canvas.show.mock.lastCall?.[1][0].colors).toEqual(['#00FF00', '#00FF00']);
   });
 
   it('stops adding slots at the most', async () => {

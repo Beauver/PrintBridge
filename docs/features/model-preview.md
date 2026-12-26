@@ -1,6 +1,6 @@
 # 3D preview
 
-Issue: #13 (builds on [model info](model-info.md) and [server slicing](server-slicing.md)).
+Issues: #13 (builds on [model info](model-info.md) and [server slicing](server-slicing.md)), #121 (colour painting).
 
 The requester and the admin can look at a model in 3D without downloading it, on the request detail page and on the new request form before submitting.
 
@@ -10,6 +10,7 @@ The requester and the admin can look at a model in 3D without downloading it, on
 - **Viewer:** drag to rotate, scroll or pinch to zoom, right-drag to pan. About 400 px high (300 px on phones).
 - **Plates:** files with more than one plate get plate buttons ("1. Lid", "Plate 2", …; empty plates greyed out). It starts at the first plate with objects. One plate is shown at a time.
 - **Colours:** project objects and parts use their filament slot's colour; STL and plain 3MF files one neutral colour. Modifiers, negative parts and support blockers aren't shown.
+- **Colour painting** (#121): a Bambu Studio / OrcaSlicer project's painted areas (`paint_color` on the triangles) show in their filament's colour, with the same edges as in the slicer: a painted triangle the slicer split into smaller ones is split the same way. Unpainted areas, and paint for a filament the project doesn't have, show in the part's own filament. A painted part is sent as one part per filament, so chosen filaments below replace painted areas of their colour too. The extra sub-triangles count toward the triangle limit. Support and seam painting aren't shown; neither is PrusaSlicer's `slic3rpe:mmu_segmentation` (those projects have no filament colours here).
 - **Chosen filaments** ([Spoolman](spoolman.md), #11) replace those colours in the browser; the file itself is never changed. A part takes the choice for its plate and colour. A part without a colour takes the whole-file choice, or the plate's choice when the plate has exactly one. Changing a choice recolours the open preview without moving the camera; the colour circles of the plate on screen sit under the plate buttons for that. Matching is by colour only, so two materials in the same colour on one plate both change; a multi-colour filament shows its first colour.
 - **Bed:** a 10 mm grid of the bed of the printer the fit check uses (the one it was sliced for, else the default printer). Without printers there is no grid and the model is centred on 0, 0.
 - **Plate images:** Bambu Studio / OrcaSlicer projects carry a rendered image per plate (`Metadata/plate_N.png`). It is shown small in the plate table, and the first plate's image is the placeholder above the button.
@@ -38,7 +39,7 @@ Measured on the four sample projects: 35–350 ms on the server, 130 kB – 1.5 
 
 ## How it works
 
-- `PreviewMeshReader` (backend, `modelfile`) reuses the model info parser: STL triangles (identical corners shared), 3MF objects, components across parts (`3D/Objects/*.model`), transforms, Bambu plates and part types. For a preview the 3MF reader keeps the triangles, which model info doesn't need.
+- `PreviewMeshReader` (backend, `modelfile`) reuses the model info parser: STL triangles (identical corners shared), 3MF objects, components across parts (`3D/Objects/*.model`), transforms, Bambu plates and part types. For a preview the 3MF reader keeps the triangles, which model info doesn't need, and their `paint_color`; `PaintedMeshSplitter` decodes it (the slicers' `TriangleSelector` serialisation: hex read from the end, children last first) into one mesh per filament. Paint codes are limited to 15 million characters per file (three per sub-triangle at most, so more would be over the triangle limit anyway); a code that can't be read counts as unpainted.
 - `MeshEncoder` (backend, `preview`) writes a compact binary format, gzipped: `"PBM1"`, a uint32 header length, a JSON header (`bed`, `plates`, `parts` with plate, colour and counts), then per part float32 positions and uint32 indices, little-endian. The frontend's `decodeMesh` reads it without copying.
 - `ModelPreview` (frontend, `shared/model-viewer`) is the button, spinner and error; `ModelViewer` the plate buttons and canvas; `PreviewScene` the Three.js scene, which only renders when the view changes.
 - Nothing is stored or cached: the mesh is read from the file on every request.

@@ -31,11 +31,13 @@ import java.util.zip.GZIPOutputStream;
  *                         {"bed": {"x","y","z"} | null, "plates": [{"index","name"}],
  *                          "slots": [{"type","color"}],
  *                          "objects": [{"buildItem","objectId","name","plate","placement": [12 numbers],
- *                                       "parts": [{"part","slot","vertices","triangles"}]}]}
+ *                                       "parts": [{"part","slot","painted","paintedSlot",
+ *                                                  "vertices","triangles"}]}]}
  * per part, in order:     float32[vertices × 3] positions (mm), uint32[triangles × 3] indices
  * </pre>
  * {@code placement} is a 3MF transform: {@code m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32},
- * applied to row vectors, so the last three numbers are the translation.
+ * applied to row vectors, so the last three numbers are the translation. A painted mesh (#121) is
+ * drawn in {@code paintedSlot} whatever its part's {@code slot}.
  */
 @ApplicationScoped
 public class SceneEncoder {
@@ -94,6 +96,8 @@ public class SceneEncoder {
             Map<String, Object> partEntry = new LinkedHashMap<>();
             partEntry.put("part", part.part());
             partEntry.put("slot", part.slot());
+            partEntry.put("painted", part.painted());
+            partEntry.put("paintedSlot", part.paintedSlot());
             partEntry.put("vertices", part.vertexCount());
             partEntry.put("triangles", part.triangleCount());
             return partEntry;

@@ -1,12 +1,15 @@
-import { CUBE_SCENE, cubePart, SPOOLMAN_RED } from '../../../../testing/fixtures';
+import { CUBE_SCENE, cubePart, paintedCubePart, SPOOLMAN_RED } from '../../../../testing/fixtures';
 import {
   addSlot,
   canRemoveSlot,
   EditorSlot,
   FILAMENT_TYPES,
+  highestPaintedSlot,
   isSlotUsed,
+  MeshSlot,
   MAX_SLOTS,
   meshColors,
+  readMeshSlots,
   readPartSlots,
   readSlots,
   removeSlot,
@@ -18,6 +21,14 @@ import {
 
 function slot(type: string | null, color: string | null): EditorSlot {
   return { type, color, spoolmanFilamentId: null, name: null };
+}
+
+function unpainted(part: number): MeshSlot {
+  return { part, painted: false, paintedSlot: 0 };
+}
+
+function painted(part: number, paintedSlot: number): MeshSlot {
+  return { part, painted: true, paintedSlot };
 }
 
 describe('editor slots', () => {
@@ -45,8 +56,37 @@ describe('editor slots', () => {
     const slots = [slot('PLA', '#FF0000'), slot('PETG', null)];
 
     expect(slotOf(parts, 9)).toBe(1);
-    expect(meshColors([3, 3, 7, 9], parts, slots)).toEqual([null, null, '#FF0000', '#FF0000']);
-    expect(meshColors([3], [{ part: 3, slot: 5 }], slots)).toEqual([null]);
+    const meshes = [unpainted(3), unpainted(3), unpainted(7), unpainted(9)];
+    expect(meshColors(meshes, parts, slots)).toEqual([null, null, '#FF0000', '#FF0000']);
+    expect(meshColors([unpainted(3)], [{ part: 3, slot: 5 }], slots)).toEqual([null]);
+  });
+
+  it('colours painted meshes with their own slot, whatever slot the part has', () => {
+    const slots = [slot('PLA', '#FF0000'), slot('PLA', '#00FF00'), slot('PLA', '#0000FF')];
+    const meshes = [unpainted(3), painted(3, 3), painted(3, 1)];
+
+    expect(meshColors(meshes, [{ part: 3, slot: 2 }], slots)).toEqual([
+      '#00FF00',
+      '#0000FF',
+      '#FF0000',
+    ]);
+    expect(meshColors(meshes, [{ part: 3, slot: 1 }], slots)).toEqual([
+      '#FF0000',
+      '#0000FF',
+      '#FF0000',
+    ]);
+  });
+
+  it('reads what colours each mesh and the highest painted slot', () => {
+    const object = {
+      ...CUBE_SCENE.objects[0],
+      parts: [cubePart(10, 2, 3), paintedCubePart(10, 2, 4, 3)],
+    };
+    const other = { ...CUBE_SCENE.objects[0], parts: [paintedCubePart(5, 1, 2)] };
+
+    expect(readMeshSlots(object)).toEqual([unpainted(3), painted(3, 4)]);
+    expect(highestPaintedSlot([object, other])).toBe(4);
+    expect(highestPaintedSlot(CUBE_SCENE.objects)).toBe(0);
   });
 
   it('adds slots like the last one, up to the most', () => {
@@ -76,10 +116,14 @@ describe('editor slots', () => {
     ];
 
     expect(isSlotUsed(objects, 3)).toBe(true);
-    expect(canRemoveSlot(slots, objects, 1)).toBe(false);
-    expect(canRemoveSlot(slots, objects, 2)).toBe(true);
-    expect(canRemoveSlot(slots, objects, 4)).toBe(false);
-    expect(canRemoveSlot([slot('PLA', null)], [], 1)).toBe(false);
+    expect(canRemoveSlot(slots, objects, 1, 0)).toBe(false);
+    expect(canRemoveSlot(slots, objects, 2, 0)).toBe(true);
+    expect(canRemoveSlot(slots, objects, 4, 0)).toBe(false);
+    expect(canRemoveSlot([slot('PLA', null)], [], 1, 0)).toBe(false);
+    // Painting with slot 2 keeps slots 1 and 2 where they are, used or not.
+    expect(canRemoveSlot(slots, objects, 2, 2)).toBe(false);
+    expect(canRemoveSlot(slots, [], 1, 2)).toBe(false);
+    expect(canRemoveSlot(slots, [], 3, 2)).toBe(true);
 
     const result = removeSlot(slots, objects, 2);
 

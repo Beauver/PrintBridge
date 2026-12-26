@@ -28,8 +28,15 @@ export interface SceneSlot {
 export interface ScenePart {
   /** The part it belongs to; one part may have several meshes. */
   part: number;
-  /** The filament slot it is printed with (1-based). */
+  /** The filament slot its part is printed with (1-based); the same for all meshes of a part. */
   slot: number;
+  /**
+   * The mesh is the part's colour painting with one filament (#121): it is printed with
+   * `paintedSlot` whatever slot the part gets.
+   */
+  painted: boolean;
+  /** The slot (1-based) the painting uses; only meaningful when `painted`. */
+  paintedSlot: number;
   /** x, y, z per vertex. */
   positions: Float32Array;
   /** Three vertex indices per triangle. */

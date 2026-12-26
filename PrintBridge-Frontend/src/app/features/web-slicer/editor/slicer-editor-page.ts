@@ -64,8 +64,11 @@ import {
   addSlot,
   canRemoveSlot,
   EditorSlot,
+  highestPaintedSlot,
   MAX_SLOTS,
   meshColors,
+  MeshSlot,
+  readMeshSlots,
   readPartSlots,
   readSlots,
   removeSlot,
@@ -149,8 +152,8 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   private readonly plateName = viewChild<ElementRef<HTMLInputElement>>('plateName');
   private readonly canvas = signal<EditorCanvasHandle | null>(null);
   private shapes: ObjectShape[] = [];
-  /** The part of each mesh, per object (in scene order). */
-  private meshParts: number[][] = [];
+  /** What colours each mesh, per object (in scene order). */
+  private meshSlots: MeshSlot[][] = [];
   private boundsCache = new BoundsCache([]);
   private framedPlate: number | null = null;
   private canvasRequested = false;
@@ -187,6 +190,8 @@ export class SlicerEditorPage implements HasUnsavedEdits {
   protected readonly sliceError = signal<string | null>(null);
   /** The filament slots (#110); slot 1 first. */
   protected readonly slots = signal<EditorSlot[]>([]);
+  /** The highest slot the file's colour painting uses (#121); 0 without painting. */
+  protected readonly paintedUpTo = signal(0);
   /** Slots are picked from Spoolman; known once the slice settings are loaded. */
   protected readonly filamentSelection = signal(false);
 
@@ -473,7 +478,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
           object,
           shape: this.shapes[object.id],
           outside: outside.has(object.id),
-          colors: meshColors(this.meshParts[object.id], object.parts, slots),
+          colors: meshColors(this.meshSlots[object.id], object.parts, slots),
         };
       });
       const frame = this.framedPlate !== plate;
@@ -777,7 +782,7 @@ export class SlicerEditorPage implements HasUnsavedEdits {
 
   /** Removes an unused slot; the slots after it move up one number. */
   protected removeSlot(slot: number): void {
-    if (!canRemoveSlot(this.slots(), this.objects(), slot)) {
+    if (!canRemoveSlot(this.slots(), this.objects(), slot, this.paintedUpTo())) {
       return;
     }
     const result = removeSlot(this.slots(), this.objects(), slot);
@@ -1106,12 +1111,9 @@ export class SlicerEditorPage implements HasUnsavedEdits {
       return entry.shape;
     });
     this.boundsCache = new BoundsCache(this.shapes);
-    this.meshParts = scene.objects.map((object) => {
-      return object.parts.map((part) => {
-        return part.part;
-      });
-    });
+    this.meshSlots = scene.objects.map(readMeshSlots);
     this.slots.set(readSlots(scene.slots));
+    this.paintedUpTo.set(highestPaintedSlot(scene.objects));
     this.objects.set(
       scene.objects.map((object, id): EditorObject => {
         const transform = read[id].transform;

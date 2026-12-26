@@ -76,6 +76,23 @@ describe('FilamentSlots', () => {
     expect(removed).toEqual([2]);
   });
 
+  it("keeps the slots up to the file's highest painted slot", () => {
+    const fixture = create([RED_PLA, UNKNOWN, RED_PLA]);
+    fixture.componentRef.setInput('paintedUpTo', 2);
+    const rows = fixture.componentInstance['rows']();
+
+    expect(
+      rows.map((row) => {
+        return row.removable;
+      }),
+    ).toEqual([false, false, true]);
+    expect(rows[1].removeHint).toContain('painting');
+    expect(rows[2].removeHint).toBe('Only a slot no part uses can be removed');
+
+    fixture.componentInstance['remove'](rows[1]);
+    expect(removed).toEqual([]);
+  });
+
   it('never removes the last slot', () => {
     const slots = create([UNKNOWN]).componentInstance;
     expect(slots['rows']()[0].removable).toBe(false);

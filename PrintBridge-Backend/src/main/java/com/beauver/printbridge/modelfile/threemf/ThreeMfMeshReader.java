@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -138,31 +137,50 @@ public final class ThreeMfMeshReader {
         return new double[]{offsetX, offsetY};
     }
 
-    /** One part per placed mesh, with its vertices transformed into place. */
+    /**
+     * One part per placed mesh, with its vertices transformed into place; a painted mesh gives one
+     * part per filament it is painted with (#121).
+     */
     private static void addParts(List<PreviewPart> parts, int plate, BuildItem item, ThreeMfGeometry geometry,
                                  ComponentFilter filter, BambuProject project, TriangleCounter counter)
             throws IOException {
+        int filaments = filamentCount(project);
         geometry.meshes(item, filter, mesh -> {
             if (mesh.triangleCount() == 0) {
                 return;
             }
-            counter.add(mesh.triangleCount());
-            float[] source = mesh.vertices();
-            float[] positions = new float[mesh.vertexCount() * 3];
-            for (int i = 0; i + 2 < positions.length; i += 3) {
-                double x = source[i];
-                double y = source[i + 1];
-                double z = source[i + 2];
-                positions[i] = (float) mesh.transform().x(x, y, z);
-                positions[i + 1] = (float) mesh.transform().y(x, y, z);
-                positions[i + 2] = (float) mesh.transform().z(x, y, z);
+            for (PaintedMeshSplitter.Region region : PaintedMeshSplitter.regionsOf(mesh, filaments, counter)) {
+                float[] positions = region.positions();
+                for (int i = 0; i + 2 < positions.length; i += 3) {
+                    double x = positions[i];
+                    double y = positions[i + 1];
+                    double z = positions[i + 2];
+                    positions[i] = (float) mesh.transform().x(x, y, z);
+                    positions[i + 1] = (float) mesh.transform().y(x, y, z);
+                    positions[i + 2] = (float) mesh.transform().z(x, y, z);
+                }
+                parts.add(new PreviewPart(plate, colorOf(region, project, item.objectId(), mesh.part()), positions,
+                        region.indices()));
             }
-            int[] indices = Arrays.copyOf(mesh.triangles(), mesh.triangleCount() * 3);
-            String color = null;
-            if (project != null) {
-                color = project.colorOf(item.objectId(), mesh.part());
-            }
-            parts.add(new PreviewPart(plate, color, positions, indices));
         });
+    }
+
+    /** The filaments painting can use: the project's; none for a file that isn't a project. */
+    static int filamentCount(BambuProject project) {
+        if (project == null) {
+            return 0;
+        }
+        return project.filaments().size();
+    }
+
+    /** A painted region's filament colour, else the part's own; {@code null} when the file doesn't say. */
+    private static String colorOf(PaintedMeshSplitter.Region region, BambuProject project, int objectId, int part) {
+        if (project == null) {
+            return null;
+        }
+        if (region.painted()) {
+            return project.filaments().get(region.filament() - 1).color();
+        }
+        return project.colorOf(objectId, part);
     }
 }

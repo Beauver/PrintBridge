@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import static com.beauver.printbridge.support.ThreeMfFiles.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,6 +27,8 @@ class PreviewMeshReaderTest {
     final PreviewMeshReader reader = new PreviewMeshReader();
     static final PreviewBed P1S = new PreviewBed(256, 256, 250);
     static final long LIMIT = 1000;
+    /** Copies of a 12-triangle cube that fit {@link #LIMIT}, but not with 3 more triangles each. */
+    static final int LIMIT_COPIES = 70;
 
     private PreviewMesh read(String name, byte[] content, PreviewBed bed) throws ModelAnalysisException {
         ModelFileType type = name.endsWith(".stl") ? ModelFileType.STL : ModelFileType.THREE_MF;
@@ -220,5 +223,31 @@ class PreviewMeshReaderTest {
         assertTrue(reader.thumbnail(project, ModelFileType.STL, 1).isEmpty());
         Path broken = ModelFiles.write(dir, "broken.3mf", new byte[]{1, 2, 3});
         assertThrows(ModelAnalysisException.class, () -> reader.thumbnail(broken, ModelFileType.THREE_MF, 1));
+    }
+
+    @Test
+    void paintedPartsGetAPartPerFilament() throws Exception {
+        PreviewMesh mesh = read("painted.3mf", ThreeMfFiles.paintedProject().build(), P1S);
+
+        // The part's own filament (3, green) with the paint for the missing filament 4, then the
+        // painted filaments in order.
+        assertEquals(List.of("#00FF00", "#FFFFFF", "#FF0000"),
+                mesh.parts().stream().map(PreviewPart::color).toList());
+        assertEquals(List.of(10, 1, 1), mesh.parts().stream().map(PreviewPart::triangleCount).toList());
+        // The project's bed is as big as the target bed: the cube stays where the file puts it.
+        assertArrayEquals(new double[]{0, 0, 0, 10, 10, 10}, bounds(mesh.parts()), 0.001);
+    }
+
+    @Test
+    void paintedTrianglesCountTowardsTheLimit() {
+        byte[] file = ThreeMfFiles.builder()
+                .entry("3D/3dmodel.model", model("millimeter", paintedCube(1, 10, Map.of(0, "0840C3")),
+                        item(1, null).repeat(LIMIT_COPIES)))
+                .entry("Metadata/model_settings.config", "<config><object id=\"1\"/></config>")
+                .entry("Metadata/project_settings.config", "{\"filament_colour\": [\"#FFFFFF\", \"#FF0000\"]}")
+                .build();
+
+        // 12 triangles per copy fit 1000 / 12 = 83 times; 15 with the split triangle only 66 times.
+        assertThrows(ModelTooDetailedException.class, () -> read("paintedMany.3mf", file, P1S));
     }
 }

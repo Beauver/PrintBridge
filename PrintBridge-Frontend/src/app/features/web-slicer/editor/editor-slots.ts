@@ -66,15 +66,56 @@ export function slotOf(parts: readonly PartSlot[], part: number): number {
   );
 }
 
-/** The colour per mesh of an object, from the slots of its parts. */
+/** What decides the colour of one mesh of an object: its part's slot, or its painting's (#121). */
+export interface MeshSlot {
+  part: number;
+  painted: boolean;
+  /** Only meaningful when `painted`. */
+  paintedSlot: number;
+}
+
+/** What decides the colour of each mesh of an object, in the order of its meshes. */
+export function readMeshSlots(object: SceneObject): MeshSlot[] {
+  return object.parts.map((mesh) => {
+    return { part: mesh.part, painted: mesh.painted, paintedSlot: mesh.paintedSlot };
+  });
+}
+
+/**
+ * The colour per mesh of an object: a painted mesh keeps its painting's slot, the others take
+ * the slot of their part.
+ */
 export function meshColors(
-  meshParts: readonly number[],
+  meshes: readonly MeshSlot[],
   parts: readonly PartSlot[],
   slots: readonly EditorSlot[],
 ): (string | null)[] {
-  return meshParts.map((part) => {
-    return slots[slotOf(parts, part) - 1]?.color ?? null;
+  return meshes.map((mesh) => {
+    return slots[slotOfMesh(mesh, parts) - 1]?.color ?? null;
   });
+}
+
+function slotOfMesh(mesh: MeshSlot, parts: readonly PartSlot[]): number {
+  if (mesh.painted) {
+    return mesh.paintedSlot;
+  }
+  return slotOf(parts, mesh.part);
+}
+
+/**
+ * The highest slot the file's colour painting uses (#121); 0 without painting. The painting stays
+ * in the file as it is, so the slots up to this one must keep their numbers.
+ */
+export function highestPaintedSlot(objects: readonly SceneObject[]): number {
+  let highest = 0;
+  for (const object of objects) {
+    for (const mesh of object.parts) {
+      if (mesh.painted && mesh.paintedSlot > highest) {
+        highest = mesh.paintedSlot;
+      }
+    }
+  }
+  return highest;
 }
 
 /** A slot after the last one, like the last one; unchanged at {@link MAX_SLOTS}. */
@@ -98,13 +139,20 @@ export function isSlotUsed(
   });
 }
 
-/** Only an unused slot can be removed, and never the last one. */
+/**
+ * Only an unused slot can be removed, and never the last one. Nor one up to the highest painted
+ * slot: the slots after it would move up one number, but the file's painting keeps its numbers.
+ */
 export function canRemoveSlot(
   slots: readonly EditorSlot[],
   objects: readonly { parts: readonly PartSlot[] }[],
   slot: number,
+  paintedUpTo: number,
 ): boolean {
-  return slots.length > 1 && slot >= 1 && slot <= slots.length && !isSlotUsed(objects, slot);
+  if (slots.length <= 1 || slot < 1 || slot > slots.length || slot <= paintedUpTo) {
+    return false;
+  }
+  return !isSlotUsed(objects, slot);
 }
 
 /** Removes a slot; the slots after it move up one number, also on the parts that use them. */

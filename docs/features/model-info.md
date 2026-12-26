@@ -40,7 +40,7 @@ Issue: #12, extended by #15 ([server slicing](server-slicing.md)) and #23 (one c
   - modifier, negative and support parts are left out of size and volume;
   - filament slots from `Metadata/project_settings.config` (`filament_type`, `filament_colour`); slots with the same type and colour are listed once;
   - sliced data from `Metadata/slice_info.config` (`prediction` in seconds, `weight`, `<filament type color used_g>`).
-  - Painted (multi-colour painted) objects only show the object's own filament.
+  - Colour painting isn't read here: a painted object lists only its own filament until it is sliced (the slice result lists every filament used). The [3D preview](model-preview.md) and the web slicer's editor do show painting (#121).
 - **Other slicers' projects** (PrusaSlicer, …) are read like a plain 3MF: geometry only, one plate. Server slicing handles them with the admin's profiles.
 - Every plate also stores its own volume, for the per-plate estimate.
 - Checked against real Bambu Studio files: three unsliced MakerWorld projects (2, 7 and 23 plates) and one sliced project (2 plates).
