@@ -1,0 +1,173 @@
+<div class="card" data-cy="slice-settings">
+  <div class="card-body">
+    <h2 class="h6 card-title">Slice settings</h2>
+    @if (loading()) {
+      <div class="text-body-secondary small" data-cy="slice-settings-loading">
+        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading…
+      </div>
+    } @else if (loadError()) {
+      <div class="alert alert-warning small mb-0" data-cy="slice-settings-load-error">
+        {{ loadError() }}
+      </div>
+    } @else if (options(); as options) {
+      <div class="row g-2 mb-2">
+        <div class="col-7">
+          <label class="form-label small mb-1" for="slice-printer">Printer</label>
+          <select
+            id="slice-printer"
+            class="form-select form-select-sm"
+            (change)="onPrinterChange($any($event.target).value)"
+            data-cy="slice-settings-printer"
+          >
+            @for (printer of options.printers; track printer.id) {
+              <option [value]="printer.id" [selected]="printer.id === printerId()">
+                {{ printer.model }}
+              </option>
+            }
+          </select>
+        </div>
+        <div class="col-5">
+          <label class="form-label small mb-1" for="slice-nozzle">Nozzle</label>
+          <select
+            id="slice-nozzle"
+            class="form-select form-select-sm"
+            (change)="onNozzleChange($any($event.target).value)"
+            data-cy="slice-settings-nozzle"
+          >
+            @for (size of printer()?.ownedNozzles ?? []; track size) {
+              <option [value]="size" [selected]="size === nozzle()">
+                {{ formatNozzle(size) }}
+              </option>
+            }
+          </select>
+        </div>
+      </div>
+
+      @if (profilesLoading()) {
+        <div class="text-body-secondary small mb-2" data-cy="slice-settings-profiles-loading">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading
+          profiles…
+        </div>
+      } @else if (profilesError()) {
+        <div class="alert alert-warning small py-2" data-cy="slice-settings-profiles-error">
+          {{ profilesError() }}
+        </div>
+      } @else if (profiles(); as profiles) {
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="slice-process">Process profile</label>
+          <select
+            id="slice-process"
+            class="form-select form-select-sm"
+            (change)="onProcessChange($any($event.target).value)"
+            data-cy="slice-settings-process"
+          >
+            @if (ownSettingsPossible()) {
+              <option [value]="projectOwn" [selected]="process() === projectOwn">
+                Project's own settings
+              </option>
+            }
+            @for (name of profiles.processes; track name) {
+              <option [value]="name" [selected]="name === process()">{{ name }}</option>
+            }
+          </select>
+          @if (options.project && !ownSettingsPossible()) {
+            <div class="form-text">
+              The project's own settings are only offered on the printer and nozzle it was made for
+              ({{ options.projectPrinter ?? 'unknown printer' }}
+              @if (options.projectNozzle !== null) {
+                · {{ formatNozzle(options.projectNozzle) }}
+              }
+              ).
+            </div>
+          }
+        </div>
+
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="slice-filament">Filament profile</label>
+          <input
+            id="slice-filament"
+            class="form-control form-control-sm"
+            list="slice-filaments"
+            placeholder="Type to search…"
+            autocomplete="off"
+            [value]="filament()"
+            [class.is-invalid]="filamentError()"
+            (input)="onFilamentInput($any($event.target).value)"
+            data-cy="slice-settings-filament"
+          />
+          <datalist id="slice-filaments">
+            @if (projectFilamentsPossible()) {
+              <option [value]="projectFilaments"></option>
+            }
+            @for (name of profiles.filaments; track name) {
+              <option [value]="name"></option>
+            }
+          </datalist>
+          @if (filamentError()) {
+            <div class="invalid-feedback" data-cy="slice-settings-filament-error">
+              {{ filamentError() }}
+            </div>
+          }
+        </div>
+
+        <div class="row g-2 align-items-end mb-2">
+          <div class="col-4">
+            <label class="form-label small mb-1" for="slice-infill">Infill (%)</label>
+            <input
+              id="slice-infill"
+              class="form-control form-control-sm"
+              inputmode="numeric"
+              [value]="infill() ?? ''"
+              (change)="onInfillInput($any($event.target).value)"
+              data-cy="slice-settings-infill"
+            />
+          </div>
+          <div class="col-4">
+            <label class="form-label small mb-1" for="slice-walls">Walls</label>
+            <input
+              id="slice-walls"
+              class="form-control form-control-sm"
+              inputmode="numeric"
+              [value]="wallLoops() ?? ''"
+              (change)="onWallLoopsInput($any($event.target).value)"
+              data-cy="slice-settings-walls"
+            />
+          </div>
+          <div class="col-4">
+            <div class="form-check form-switch mb-1">
+              <input
+                id="slice-supports"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                [checked]="supports()"
+                (change)="toggleSupports()"
+                data-cy="slice-settings-supports"
+              />
+              <label class="form-check-label small" for="slice-supports">Supports</label>
+            </div>
+          </div>
+        </div>
+        @if (!overridesValid()) {
+          <div class="text-danger small mb-2" data-cy="slice-settings-overrides-error">
+            Infill is 0–100 %, walls 0–100.
+          </div>
+        }
+      }
+
+      <button
+        type="button"
+        class="btn btn-primary btn-sm w-100"
+        [disabled]="!canSlice()"
+        (click)="slice()"
+        data-cy="slice-settings-slice"
+      >
+        @if (busy()) {
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Queuing…
+        } @else {
+          Slice
+        }
+      </button>
+    }
+  </div>
+</div>

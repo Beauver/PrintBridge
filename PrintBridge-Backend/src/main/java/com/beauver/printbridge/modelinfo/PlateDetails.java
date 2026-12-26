@@ -9,6 +9,7 @@ import java.util.List;
  *
  * @param estimated  whether {@code grams} is an estimate from the plate's volume
  * @param sliceError why the slicer refused this plate; only filled in for the admin
+ * @param gcodeSaved whether the admin can download this plate's G-code (#112); always false for others
  */
 public record PlateDetails(
         int index,
@@ -21,5 +22,6 @@ public record PlateDetails(
         Long printSeconds,
         Boolean fits,
         List<FilamentUsage> filaments,
-        String sliceError) {
+        String sliceError,
+        boolean gcodeSaved) {
 }

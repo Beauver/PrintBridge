@@ -326,6 +326,8 @@
           [unmatchedColors]="file.unmatchedColors"
           [noMatchMessage]="request.noMatchMessage"
           (resliceWith)="onResliceWith(file)"
+          (gcodeDownload)="downloadGcode(file, $event)"
+          (allGcodeDownload)="downloadAllGcode(file)"
           (filamentChosen)="chooseFilament(file, $event)"
           (filamentReset)="resetFilament(file, $event)"
         >

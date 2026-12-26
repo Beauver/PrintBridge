@@ -2,10 +2,25 @@ package com.beauver.printbridge.modelfile.threemf;
 
 import com.beauver.printbridge.modelfile.exception.ModelAnalysisException;
 import com.beauver.printbridge.modelfile.ReadBudget;
+import org.w3c.dom.Document;
+import org.xml.sax.SAXException;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import javax.xml.transform.OutputKeys;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerException;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /** Streaming XML reading with DTDs and external entities switched off (XXE protection). */
 final class Xml {
@@ -25,6 +40,43 @@ final class Xml {
 
     static XMLStreamReader reader(InputStream in) throws XMLStreamException {
         return FACTORY.createXMLStreamReader(in);
+    }
+
+    /** For copying a document while changing parts of it (#109). */
+    static XMLEventReader eventReader(InputStream in) throws XMLStreamException {
+        return FACTORY.createXMLEventReader(in);
+    }
+
+    /**
+     * A DOM of a small document (project metadata), with DTDs and external entities switched off.
+     * The caller limits how much is read.
+     */
+    static Document document(InputStream in) throws IOException, ModelAnalysisException {
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            return factory.newDocumentBuilder().parse(in);
+        } catch (ParserConfigurationException | SAXException e) {
+            throw failure("Invalid project metadata", e);
+        }
+    }
+
+    /** Writes a DOM as indented UTF-8. */
+    static void write(Document document, OutputStream out) throws IOException {
+        try {
+            TransformerFactory factory = TransformerFactory.newInstance();
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+            Transformer transformer = factory.newTransformer();
+            transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+            transformer.setOutputProperty(OutputKeys.INDENT, "yes");
+            transformer.transform(new DOMSource(document), new StreamResult(out));
+        } catch (TransformerException e) {
+            throw new IOException("Could not write project metadata", e);
+        }
     }
 
     /** Attribute by local name, ignoring its namespace (3MF uses prefixes like {@code p:path}). */

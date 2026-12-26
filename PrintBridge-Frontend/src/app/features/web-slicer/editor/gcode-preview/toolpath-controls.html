@@ -1,0 +1,38 @@
+<div class="mt-2" data-cy="toolpath-controls">
+  <label class="form-label small mb-0" for="toolpath-layer" data-cy="toolpath-layer-label">
+    {{ layerLabel() }}
+  </label>
+  <input
+    id="toolpath-layer"
+    type="range"
+    class="form-range"
+    min="1"
+    [max]="layerCount()"
+    [value]="layer()"
+    (input)="changeLayer($any($event.target).value)"
+    data-cy="toolpath-layer"
+  />
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <div class="d-flex align-items-center gap-2">
+      <label class="form-label small mb-0" for="toolpath-coloring">Colour by</label>
+      <select
+        id="toolpath-coloring"
+        class="form-select form-select-sm w-auto"
+        [value]="coloring()"
+        (change)="changeColoring($any($event.target).value)"
+        data-cy="toolpath-coloring"
+      >
+        <option value="TYPE">Type</option>
+        <option value="FILAMENT">Filament</option>
+      </select>
+    </div>
+    <ul class="list-inline small mb-0" data-cy="toolpath-legend">
+      @for (entry of legend(); track entry.label) {
+        <li class="list-inline-item">
+          <span class="legend-swatch" [style.background-color]="entry.color"></span>
+          {{ entry.label }}
+        </li>
+      }
+    </ul>
+  </div>
+</div>

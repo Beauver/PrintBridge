@@ -39,6 +39,20 @@ public class FileStorage {
         return relative;
     }
 
+    /**
+     * Copies {@code source} into storage under a name the caller chose (#112: G-code per plate);
+     * {@code relativePath} must not contain user input.
+     */
+    public void storeAs(Path source, String relativePath) {
+        Path target = resolve(relativePath);
+        try {
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not store file " + relativePath, e);
+        }
+    }
+
     /** Absolute path of a stored file. */
     public Path resolve(String relativePath) {
         Path root = root();

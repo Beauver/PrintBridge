@@ -119,20 +119,36 @@ function lines(positions: number[], color: string): LineSegments {
 }
 
 /**
+ * The part of Three.js's `WebGLRenderer` the preview uses. Tests hand in their own: jsdom has no
+ * WebGL, and mocking the 'three' module isn't reliable when spec files share a test worker.
+ */
+export type PreviewRenderer = Pick<
+  WebGLRenderer,
+  'domElement' | 'setPixelRatio' | 'setSize' | 'render' | 'dispose'
+>;
+
+function createRenderer(): PreviewRenderer {
+  return new WebGLRenderer({ antialias: true, alpha: true });
+}
+
+/**
  * A WebGL canvas in `host` with orbit controls (drag to rotate, scroll or pinch to zoom,
  * right-drag to pan). It only renders when something changes, so it costs nothing while idle.
  * Printer coordinates are z-up, so the camera is too.
  */
 export class PreviewScene implements PreviewSceneHandle {
-  private readonly renderer: WebGLRenderer;
+  private readonly renderer: PreviewRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(40, 1, 0.1, 10000);
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
   private content: Object3D | null = null;
 
-  constructor(private readonly host: HTMLElement) {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+  constructor(
+    private readonly host: HTMLElement,
+    renderer: PreviewRenderer = createRenderer(),
+  ) {
+    this.renderer = renderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     host.appendChild(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);

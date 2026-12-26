@@ -1,5 +1,6 @@
 """Unit tests for slicer_service: run with `python3 -m unittest -v` in this folder (no OrcaSlicer needed)."""
 
+import io
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
@@ -35,7 +37,8 @@ def profiles_fixture(root):
         "name": "Broken", "instantiation": "true", "printer_model": "Broken"})
     with open(os.path.join(vendor, "machine", "garbage.json"), "w", encoding="utf-8") as file:
         file.write("{not json")
-    write_json(os.path.join(vendor, "process", "base.json"), {"name": "base", "layer_height": "0.2"})
+    write_json(os.path.join(vendor, "process", "base.json"), {
+        "name": "base", "layer_height": "0.2", "sparse_infill_density": "15%", "wall_loops": ["2"]})
     write_json(os.path.join(vendor, "process", "0.20mm Standard.json"), {
         "name": "0.20mm Standard", "inherits": "base", "instantiation": "true",
         "compatible_printers": ["Acme One 0.4 nozzle"]})
@@ -145,7 +148,7 @@ class HelperTest(unittest.TestCase):
         out = tempfile.mkdtemp()
         plate_output(out, 2, weight=12.345, time=600.4)
         self.assertEqual({"index": 2, "grams": 12.35, "seconds": 600,
-                          "filaments": [{"type": "PLA", "color": "#FFFFFF", "grams": 12.35}]},
+                          "filaments": [{"slot": 1, "type": "PLA", "color": "#FFFFFF", "grams": 12.35}]},
                          service.parse_plate_result(out, 2))
 
     def test_reads_refusals_and_missing_output(self):
@@ -205,6 +208,37 @@ class SlicerTest(unittest.TestCase):
         self.assertEqual(2, len(settings))
         self.assertEqual(3, len(command[command.index("--load-filaments") + 1].split(";")))
         self.assertEqual("1", command[command.index("--arrange") + 1])
+
+    def test_gives_each_slot_its_colour(self):
+        loaded = []
+
+        def runner(command, timeout, capture_output, check, cwd):
+            for path in command[command.index("--load-filaments") + 1].split(";"):
+                with open(path, encoding="utf-8") as file:
+                    loaded.append(json.load(file).get("filament_colour"))
+            return self.runner()(command, timeout, capture_output, check, cwd)
+
+        slicer = service.Slicer(self.index, runner)
+        slicer.slice("/tmp/model.3mf", self.params(filament="Acme PLA", filamentSlots="5",
+                                                   filamentColors="#FF0000,,#00ff00"))
+        self.assertEqual(3, len(loaded))
+        self.assertEqual(["#FF0000"], loaded[0])
+        self.assertNotEqual(["#FF0000"], loaded[1])
+        self.assertEqual(["#00ff00"], loaded[2])
+
+    def test_keeps_the_g_code_of_sliced_plates(self):
+        slicer = service.Slicer(self.index, self.runner({2: -50}))
+        gcode_dir = tempfile.mkdtemp()
+        slicer.slice("/tmp/model.3mf", self.params(plates="1,2,3"), gcode_dir)
+        self.assertEqual(["plate_1.gcode", "plate_3.gcode"], sorted(os.listdir(gcode_dir)))
+        with open(os.path.join(gcode_dir, "plate_3.gcode"), encoding="utf-8") as file:
+            self.assertIn("G1 X0", file.read())
+
+    def test_refuses_invalid_colours(self):
+        slicer = service.Slicer(self.index, self.runner())
+        for colors in ("red", "#FF0000,#12345", ",".join(["#FFFFFF"] * 33)):
+            with self.assertRaises(service.BadRequest):
+                slicer.slice("/tmp/model.3mf", self.params(filament="Acme PLA", filamentColors=colors))
 
     def test_process_profile_replaces_values_orca_rejects(self):
         loaded = []
@@ -278,6 +312,10 @@ class HttpTest(unittest.TestCase):
         status, profiles = self.call("/profiles?printer=Acme%20One&nozzle=0.4")
         self.assertEqual((200, ["0.20mm Standard"]), (status, profiles["processes"]))
         self.assertEqual(400, self.call("/profiles?printer=Nope&nozzle=0.4")[0])
+        status, settings = self.call("/process-settings?name=0.20mm%20Standard")
+        self.assertEqual(200, status)
+        self.assertEqual({"enable_support": None, "sparse_infill_density": "15%", "wall_loops": "2"}, settings)
+        self.assertEqual(400, self.call("/process-settings?name=Nope")[0])
         self.assertEqual(404, self.call("/nope")[0])
 
     def test_slice_endpoint(self):
@@ -285,6 +323,18 @@ class HttpTest(unittest.TestCase):
         status, result = self.call("/slice?format=stl&printer=Acme%20One&nozzle=0.4", b"solid x")
         self.assertEqual(200, status)
         self.assertEqual(12.5, result["plates"][0]["grams"])
+
+    def test_slice_endpoint_with_g_code(self):
+        self.slicer.runner = fake_runner([], code_by_plate={2: -50})
+        path = "/slice?format=3mf&printer=Acme%20One&nozzle=0.4&plates=1,2&gcode=1"
+        request = urllib.request.Request(self.url + path, data=b"x", method="POST")
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual("application/zip", response.headers["Content-Type"])
+            archive = zipfile.ZipFile(io.BytesIO(response.read()))
+        self.assertEqual(["plate_1.gcode", "result.json"], sorted(archive.namelist()))
+        result = json.loads(archive.read("result.json"))
+        self.assertEqual("Refused", result["plates"][1]["error"])
+        self.assertIn(b"G1 X0", archive.read("plate_1.gcode"))
 
     def test_slice_errors(self):
         self.assertEqual(404, self.call("/other", b"x")[0])

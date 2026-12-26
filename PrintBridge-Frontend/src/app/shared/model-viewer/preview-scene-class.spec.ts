@@ -1,27 +1,15 @@
 import { Scene } from 'three';
 import { TRIANGLE_MESH } from '../../../testing/fixtures';
-
-const renderer = vi.hoisted(() => {
-  return {
-    setPixelRatio: vi.fn(),
-    setSize: vi.fn(),
-    render: vi.fn(),
-    dispose: vi.fn(),
-    domElement: null as HTMLCanvasElement | null,
-  };
-});
+import { PreviewScene } from './preview-scene';
 
 // jsdom has no WebGL: everything but the renderer is the real Three.js.
-vi.mock('three', async (importOriginal) => {
-  const three = await importOriginal<typeof import('three')>();
-  return {
-    ...three,
-    WebGLRenderer: vi.fn(function () {
-      renderer.domElement = document.createElement('canvas');
-      return renderer;
-    }),
-  };
-});
+const renderer = {
+  setPixelRatio: vi.fn(),
+  setSize: vi.fn(),
+  render: vi.fn(),
+  dispose: vi.fn(),
+  domElement: document.createElement('canvas'),
+};
 
 describe('PreviewScene', () => {
   let observed: (() => void) | null;
@@ -44,20 +32,20 @@ describe('PreviewScene', () => {
     vi.unstubAllGlobals();
   });
 
-  async function create() {
-    const { PreviewScene } = await import('./preview-scene');
+  function create() {
+    renderer.domElement = document.createElement('canvas');
     const host = document.createElement('div');
     Object.defineProperty(host, 'clientWidth', { value: 400 });
     Object.defineProperty(host, 'clientHeight', { value: 300 });
-    return { scene: new PreviewScene(host), host };
+    return { scene: new PreviewScene(host, renderer), host };
   }
 
   function sceneOf(): Scene {
     return renderer.render.mock.calls.at(-1)![0] as Scene;
   }
 
-  it('puts its canvas in the host and sizes it', async () => {
-    const { host } = await create();
+  it('puts its canvas in the host and sizes it', () => {
+    const { host } = create();
 
     expect(host.querySelector('canvas')).not.toBeNull();
     expect(renderer.setSize).toHaveBeenCalledWith(400, 300);
@@ -66,8 +54,8 @@ describe('PreviewScene', () => {
     expect(renderer.setSize).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a plate with the bed and replaces it with the next one', async () => {
-    const { scene } = await create();
+  it('shows a plate with the bed and replaces it with the next one', () => {
+    const { scene } = create();
 
     scene.show(TRIANGLE_MESH, 1, []);
     const shown = sceneOf().children.length;
@@ -78,8 +66,8 @@ describe('PreviewScene', () => {
     expect(renderer.render).toHaveBeenCalled();
   });
 
-  it('recolours what is shown and renders again', async () => {
-    const { scene } = await create();
+  it('recolours what is shown and renders again', () => {
+    const { scene } = create();
     const black = [{ wholeFile: false, plate: 1, from: '#FF0000', to: '#000000' }];
     // Nothing shown yet: nothing to recolour or render.
     const before = renderer.render.mock.calls.length;
@@ -93,8 +81,8 @@ describe('PreviewScene', () => {
     expect(renderer.render.mock.calls.length).toBe(shown + 1);
   });
 
-  it('cleans everything up', async () => {
-    const { scene, host } = await create();
+  it('cleans everything up', () => {
+    const { scene, host } = create();
     scene.show(TRIANGLE_MESH, 1, []);
 
     scene.dispose();

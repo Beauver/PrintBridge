@@ -26,7 +26,7 @@ class PricingStrategyTest {
     }
 
     private static PlateDto plate(int index, Double grams, FilamentDto... filaments) {
-        return new PlateDto(index, null, 1.0, 1.0, 1.0, grams, false, null, null, List.of(filaments), null);
+        return new PlateDto(index, null, 1.0, 1.0, 1.0, grams, false, null, null, List.of(filaments), null, false);
     }
 
     private static FilamentChoiceDto choice(Integer plate, String color, long filamentId, boolean orphaned) {

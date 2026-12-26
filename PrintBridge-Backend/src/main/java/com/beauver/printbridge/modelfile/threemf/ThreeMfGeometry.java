@@ -42,10 +42,18 @@ final class ThreeMfGeometry {
     /**
      * A mesh as a build item places it. {@code part} is the object id of the item's component the
      * mesh belongs to (the part in Bambu terms), or the item's own object id for a plain mesh.
-     * The arrays are shared with the parsed part: read only.
+     * {@code paintCodes} holds the colour painting ({@code paint_color}) per painted triangle index
+     * (#121), empty for a mesh without painting. The arrays and map are shared with the parsed
+     * part: read only.
      */
-    record PlacedMesh(int part, float[] vertices, int vertexCount, int[] triangles, int triangleCount,
-                      Transform transform) {
+    record PlacedMesh(
+            int part,
+            float[] vertices,
+            int vertexCount,
+            int[] triangles,
+            int triangleCount,
+            Map<Integer, String> paintCodes,
+            Transform transform) {
     }
 
     @FunctionalInterface
@@ -68,6 +76,8 @@ final class ThreeMfGeometry {
         /** Vertex indices, three per triangle; only kept for a preview. */
         int[] triangles = new int[0];
         int triangleCount;
+        /** Bambu Studio / OrcaSlicer colour painting per triangle index; only kept for a preview. */
+        final Map<Integer, String> paintCodes = new HashMap<>();
     }
 
     private static final class ObjectResource {
@@ -79,6 +89,8 @@ final class ThreeMfGeometry {
     }
 
     private static final int MAX_DEPTH = 8;
+    /** Bambu Studio's and OrcaSlicer's colour painting of a triangle (see {@code PaintedMeshSplitter}). */
+    private static final String PAINT_ATTRIBUTE = "paint_color";
 
     private final ThreeMfPackage pkg;
     private final String rootPath;
@@ -134,7 +146,7 @@ final class ThreeMfGeometry {
             throw new IllegalStateException("Triangles were not kept");
         }
         walk(item, filter, (part, mesh, transform) -> visitor.visit(new PlacedMesh(part, mesh.vertices,
-                mesh.vertexCount, mesh.triangles, mesh.triangleCount, transform)));
+                mesh.vertexCount, mesh.triangles, mesh.triangleCount, mesh.paintCodes, transform)));
     }
 
     private void walk(BuildItem item, ComponentFilter filter, MeshVisitor visitor) throws IOException {
@@ -277,6 +289,11 @@ final class ThreeMfGeometry {
             mesh.triangles[i] = a / 3;
             mesh.triangles[i + 1] = b / 3;
             mesh.triangles[i + 2] = c / 3;
+            String paint = Xml.attribute(reader, PAINT_ATTRIBUTE);
+            if (paint != null && !paint.isEmpty()) {
+                pkg.budget().addPaint(paint.length());
+                mesh.paintCodes.put(mesh.triangleCount, paint);
+            }
             mesh.triangleCount++;
         }
         float[] v = mesh.vertices;

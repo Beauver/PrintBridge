@@ -1,6 +1,7 @@
 package com.beauver.printbridge.slicing;
 
 import com.beauver.printbridge.slicing.client.SliceResponse;
+import com.beauver.printbridge.slicing.client.SlicedGcode;
 import com.beauver.printbridge.slicing.client.SlicerException;
 import com.beauver.printbridge.slicing.result.SliceResult;
 import com.beauver.printbridge.slicing.result.SliceStatus;
@@ -351,7 +352,8 @@ class SlicingResourceTest {
 
     @Test
     void resultsForDeletedFilesAreIgnored() {
-        service.complete(12345, slicer.plans.isEmpty() ? null : slicer.plans.getFirst(), new SliceResponse(List.of()));
+        service.complete(12345, slicer.plans.isEmpty() ? null : slicer.plans.getFirst(), new SliceResponse(List.of()),
+                SlicedGcode.none());
         service.fail(12345, "gone");
         assertTrue(service.find(12345).isEmpty());
     }
