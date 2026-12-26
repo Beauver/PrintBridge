@@ -15,7 +15,6 @@ import com.beauver.printbridge.modelfile.threemf.ThreeMfGeometry.ComponentFilter
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,29 +106,31 @@ public final class ThreeMfSceneReader {
         BuildItem unplaced = new BuildItem(item.objectId(), item.path(), Transform.identity());
         List<ScenePart> parts = new ArrayList<>();
         Bounds bounds = new Bounds();
+        int filamentCount = ThreeMfMeshReader.filamentCount(project);
         reading.geometry().meshes(unplaced, filter, mesh -> {
             if (mesh.triangleCount() == 0) {
                 return;
-            }
-            reading.counter().add(mesh.triangleCount());
-            float[] source = mesh.vertices();
-            float[] positions = new float[mesh.vertexCount() * 3];
-            Transform transform = mesh.transform();
-            for (int i = 0; i + 2 < positions.length; i += 3) {
-                double x = transform.x(source[i], source[i + 1], source[i + 2]);
-                double y = transform.y(source[i], source[i + 1], source[i + 2]);
-                double z = transform.z(source[i], source[i + 1], source[i + 2]);
-                positions[i] = (float) x;
-                positions[i + 1] = (float) y;
-                positions[i + 2] = (float) z;
-                bounds.add(placement.x(x, y, z), placement.y(x, y, z), placement.z(x, y, z));
             }
             int slot = 1;
             if (project != null) {
                 slot = knownSlot(project, project.slotOf(item.objectId(), mesh.part()));
             }
-            parts.add(new ScenePart(mesh.part(), slot, positions,
-                    Arrays.copyOf(mesh.triangles(), mesh.triangleCount() * 3)));
+            Transform transform = mesh.transform();
+            for (PaintedMeshSplitter.Region region
+                    : PaintedMeshSplitter.regionsOf(mesh, filamentCount, reading.counter())) {
+                float[] positions = region.positions();
+                for (int i = 0; i + 2 < positions.length; i += 3) {
+                    double x = transform.x(positions[i], positions[i + 1], positions[i + 2]);
+                    double y = transform.y(positions[i], positions[i + 1], positions[i + 2]);
+                    double z = transform.z(positions[i], positions[i + 1], positions[i + 2]);
+                    positions[i] = (float) x;
+                    positions[i + 1] = (float) y;
+                    positions[i + 2] = (float) z;
+                    bounds.add(placement.x(x, y, z), placement.y(x, y, z), placement.z(x, y, z));
+                }
+                parts.add(new ScenePart(mesh.part(), slot, region.painted(), region.filament(), positions,
+                        region.indices()));
+            }
         });
         if (parts.isEmpty()) {
             return Optional.empty();

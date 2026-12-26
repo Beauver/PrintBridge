@@ -50,7 +50,7 @@
           type="button"
           class="btn btn-sm btn-link text-danger ms-auto p-0"
           [disabled]="!row.removable"
-          [title]="'Only a slot no part uses can be removed'"
+          [title]="row.removeHint"
           [attr.aria-label]="'Remove slot ' + row.number"
           (click)="remove(row)"
           data-cy="filament-slot-remove"

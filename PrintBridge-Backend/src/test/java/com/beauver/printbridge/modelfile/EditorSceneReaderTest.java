@@ -194,6 +194,19 @@ class EditorSceneReaderTest {
         assertThrows(ModelAnalysisException.class, () -> read("broken.3mf", new byte[]{1, 2, 3}, P1S));
     }
 
+    @Test
+    void paintedMeshesKeepTheirPaintedSlot() throws Exception {
+        EditorScene scene = read("painted.3mf", ThreeMfFiles.paintedProject().build(), P1S);
+
+        List<ScenePart> parts = scene.objects().getFirst().parts();
+        assertEquals(List.of(1, 1, 1), parts.stream().map(ScenePart::part).toList());
+        assertEquals(List.of(3, 3, 3), parts.stream().map(ScenePart::slot).toList());
+        assertEquals(List.of(false, true, true), parts.stream().map(ScenePart::painted).toList());
+        assertEquals(List.of(1, 2), parts.stream().filter(ScenePart::painted).map(ScenePart::paintedSlot).toList());
+        assertEquals(List.of(10, 1, 1), parts.stream().map(ScenePart::triangleCount).toList());
+        assertArrayEquals(new double[]{0, 0, 0, 10, 10, 10}, localBounds(scene.objects().getFirst()), 0.001);
+    }
+
     /** The colour of the slot the object's first part is printed with. */
     private static String colorOf(EditorScene scene, SceneObject object) {
         return scene.slots().get(object.parts().getFirst().slot() - 1).color();

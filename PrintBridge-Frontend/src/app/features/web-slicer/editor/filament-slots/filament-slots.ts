@@ -21,12 +21,14 @@ interface SlotRow {
   pickerSlot: FilamentSlot;
   label: string;
   removable: boolean;
+  /** Why the slot can't be removed, shown on its remove button. */
+  removeHint: string;
 }
 
 /**
  * The editor's filament slots (#110): what each slot is printed with. With Spoolman colour selection
  * a slot is one of Spoolman's filaments; without it a material and a colour. Only a slot no part
- * uses can be removed.
+ * uses can be removed, and none up to the highest slot the file's painting uses (#121).
  */
 @Component({
   selector: 'app-filament-slots',
@@ -40,6 +42,8 @@ export class FilamentSlots {
   readonly slots = input.required<EditorSlot[]>();
   /** The slots (1-based) a part of some object is printed with. */
   readonly usedSlots = input<number[]>([]);
+  /** The highest slot the file's colour painting uses; 0 without painting. */
+  readonly paintedUpTo = input(0);
   /** Slots are picked from Spoolman. */
   readonly filamentSelection = input(false);
   readonly added = output<void>();
@@ -58,8 +62,10 @@ export class FilamentSlots {
   protected readonly rows = computed((): SlotRow[] => {
     const slots = this.slots();
     const used = this.usedSlots();
+    const paintedUpTo = this.paintedUpTo();
     return slots.map((slot, index) => {
       const number = index + 1;
+      const painted = number <= paintedUpTo;
       return {
         number,
         slot,
@@ -70,7 +76,8 @@ export class FilamentSlots {
           originalColor: slot.color,
         },
         label: slotLabel(slot),
-        removable: slots.length > 1 && !used.includes(number),
+        removable: slots.length > 1 && !used.includes(number) && !painted,
+        removeHint: removeHintFor(painted),
       };
     });
   });
@@ -139,4 +146,12 @@ export function slotLabel(slot: EditorSlot): string {
     return 'Unknown filament';
   }
   return parts.join(' ');
+}
+
+/** The remove button's hint: a slot up to the painted ones keeps its number for the painting. */
+function removeHintFor(painted: boolean): string {
+  if (painted) {
+    return "The file's colour painting uses this slot or a later one, so it keeps its number";
+  }
+  return 'Only a slot no part uses can be removed';
 }

@@ -60,6 +60,15 @@ public final class ThreeMfFiles {
     }
 
     public static String box(int id, double x, double y, double z) {
+        return paintedBox(id, x, y, z, Map.of());
+    }
+
+    /** A cube whose triangles (0–11) in {@code paintCodes} carry that Bambu {@code paint_color}. */
+    public static String paintedCube(int id, double size, Map<Integer, String> paintCodes) {
+        return paintedBox(id, size, size, size, paintCodes);
+    }
+
+    private static String paintedBox(int id, double x, double y, double z, Map<Integer, String> paintCodes) {
         double[][] corners = {
                 {0, 0, 0}, {x, 0, 0}, {x, y, 0}, {0, y, 0},
                 {0, 0, z}, {x, 0, z}, {x, y, z}, {0, y, z}};
@@ -71,9 +80,14 @@ public final class ThreeMfFiles {
             xml.append(String.format(Locale.ROOT, "<vertex x=\"%s\" y=\"%s\" z=\"%s\"/>", c[0], c[1], c[2]));
         }
         xml.append("</vertices><triangles>");
-        for (int[] t : triangles) {
+        for (int index = 0; index < triangles.length; index++) {
+            int[] t = triangles[index];
             xml.append("<triangle v1=\"").append(t[0]).append("\" v2=\"").append(t[1])
-                    .append("\" v3=\"").append(t[2]).append("\"/>");
+                    .append("\" v3=\"").append(t[2]).append('"');
+            if (paintCodes.containsKey(index)) {
+                xml.append(" paint_color=\"").append(paintCodes.get(index)).append('"');
+            }
+            xml.append("/>");
         }
         return xml.append("</triangles></mesh></object>").toString();
     }
@@ -119,6 +133,30 @@ public final class ThreeMfFiles {
     /** Translation-only transform. */
     public static String move(double x, double y, double z) {
         return String.format(Locale.ROOT, "1 0 0 0 1 0 0 0 1 %s %s %s", x, y, z);
+    }
+
+    /**
+     * A one-plate project with 3 filaments (white, red, green) and a 10 mm cube printed with
+     * filament 3, colour painted (#121): triangle 0 with filament 2, triangle 1 with filament 1 and
+     * triangle 2 with filament 4, which the project doesn't have.
+     */
+    public static ThreeMfFiles paintedProject() {
+        String modelSettings = """
+                <config>
+                  <object id="1"><metadata key="extruder" value="3"/></object>
+                  <plate><metadata key="plater_id" value="1"/>
+                    <model_instance><metadata key="object_id" value="1"/></model_instance></plate>
+                </config>
+                """;
+        String projectSettings = """
+                {"filament_type": ["PLA", "PLA", "PLA"], "filament_colour": ["#FFFFFF", "#FF0000", "#00FF00"],
+                 "printable_area": ["0x0", "256x0", "256x256", "0x256"]}
+                """;
+        return ThreeMfFiles.builder()
+                .entry("3D/3dmodel.model", model("millimeter", paintedCube(1, 10, Map.of(0, "8", 1, "4", 2, "1C")),
+                        item(1, null)))
+                .entry("Metadata/model_settings.config", modelSettings)
+                .entry("Metadata/project_settings.config", projectSettings);
     }
 
     /**

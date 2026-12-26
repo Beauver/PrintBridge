@@ -18,6 +18,13 @@ public final class ReadBudget {
     public static final long MAX_TRIANGLES = 5_000_000;
 
     /**
+     * Characters of colour painting kept in memory for a preview (#121). Every sub-triangle a code
+     * makes takes at most 3 of its characters, so more than this would be over the triangle limit
+     * anyway once placed; it stops a file that paints objects it never places.
+     */
+    public static final long MAX_PAINT_CHARACTERS = 3 * MAX_TRIANGLES;
+
+    /**
      * Vertices placed on the build, all placements together. A 3MF can place one mesh any number
      * of times, with build items or with components inside components, so a file of a few hundred
      * bytes can ask for billions of placements.
@@ -40,6 +47,7 @@ public final class ReadBudget {
     private long bytes;
     private long vertices;
     private long triangles;
+    private long paintCharacters;
     private long placedVertices;
 
     public ReadBudget() {
@@ -84,6 +92,13 @@ public final class ReadBudget {
         triangles++;
         if (triangles > maxTriangles) {
             throw new ModelTooDetailedException("The model has more than " + maxTriangles + " triangles");
+        }
+    }
+
+    public void addPaint(long characters) throws ModelAnalysisException {
+        paintCharacters += characters;
+        if (paintCharacters > MAX_PAINT_CHARACTERS) {
+            throw new ModelTooDetailedException("The model's painting is too detailed");
         }
     }
 

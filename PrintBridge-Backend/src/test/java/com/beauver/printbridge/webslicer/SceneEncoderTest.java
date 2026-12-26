@@ -30,12 +30,12 @@ class SceneEncoderTest {
                 List.of(new PreviewPlate(1, "Lid")),
                 List.of(new SceneSlot("PLA", "#FF0000"), SceneSlot.UNKNOWN),
                 List.of(new SceneObject(0, 4, "Body", 1, placement,
-                                List.of(new ScenePart(5, 1, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0},
+                                List.of(ScenePart.unpainted(5, 1, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0},
                                                 new int[]{0, 1, 2}),
-                                        new ScenePart(6, 2, new float[]{5, 5, 5, 6, 5, 5, 5, 6, 5},
+                                        new ScenePart(6, 2, true, 1, new float[]{5, 5, 5, 6, 5, 5, 5, 6, 5},
                                                 new int[]{2, 1, 0}))),
                         new SceneObject(3, 9, null, 1, placement,
-                                List.of(new ScenePart(9, 1, new float[]{7, 0, 0, 8, 0, 0, 7, 1, 0},
+                                List.of(ScenePart.unpainted(9, 1, new float[]{7, 0, 0, 8, 0, 0, 7, 1, 0},
                                         new int[]{0, 2, 1})))));
 
         MeshFiles.Decoded decoded = MeshFiles.decodeScene(encoder.encode(scene), true);
@@ -44,11 +44,14 @@ class SceneEncoderTest {
                         + "\"slots\":[{\"type\":\"PLA\",\"color\":\"#FF0000\"},{\"type\":null,\"color\":null}],"
                         + "\"objects\":[{\"buildItem\":0,\"objectId\":4,\"name\":\"Body\",\"plate\":1,"
                         + "\"placement\":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,10.0,20.0,0.0],"
-                        + "\"parts\":[{\"part\":5,\"slot\":1,\"vertices\":3,\"triangles\":1},"
-                        + "{\"part\":6,\"slot\":2,\"vertices\":3,\"triangles\":1}]},"
+                        + "\"parts\":[{\"part\":5,\"slot\":1,\"painted\":false,\"paintedSlot\":0,"
+                        + "\"vertices\":3,\"triangles\":1},"
+                        + "{\"part\":6,\"slot\":2,\"painted\":true,\"paintedSlot\":1,"
+                        + "\"vertices\":3,\"triangles\":1}]},"
                         + "{\"buildItem\":3,\"objectId\":9,\"name\":null,\"plate\":1,"
                         + "\"placement\":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,10.0,20.0,0.0],"
-                        + "\"parts\":[{\"part\":9,\"slot\":1,\"vertices\":3,\"triangles\":1}]}]}",
+                        + "\"parts\":[{\"part\":9,\"slot\":1,\"painted\":false,\"paintedSlot\":0,"
+                        + "\"vertices\":3,\"triangles\":1}]}]}",
                 decoded.header().toString());
         ByteBuffer body = decoded.body();
         assertEquals(1f, body.getFloat(12));

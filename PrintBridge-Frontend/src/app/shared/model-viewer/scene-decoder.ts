@@ -13,7 +13,14 @@ interface SceneHeader {
     name: string | null;
     plate: number;
     placement: number[];
-    parts: { part: number; slot: number; vertices: number; triangles: number }[];
+    parts: {
+      part: number;
+      slot: number;
+      painted: boolean;
+      paintedSlot: number;
+      vertices: number;
+      triangles: number;
+    }[];
   }[];
 }
 
@@ -45,7 +52,14 @@ export function decodeScene(buffer: ArrayBuffer): EditorScene {
       offset += positionBytes;
       const indices = new Uint32Array(buffer, offset, part.triangles * 3);
       offset += indexBytes;
-      return { part: part.part, slot: part.slot, positions, indices };
+      return {
+        part: part.part,
+        slot: part.slot,
+        painted: part.painted,
+        paintedSlot: part.paintedSlot,
+        positions,
+        indices,
+      };
     });
     return {
       buildItem: object.buildItem,

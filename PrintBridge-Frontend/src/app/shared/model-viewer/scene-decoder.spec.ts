@@ -1,7 +1,25 @@
-import { CUBE_SCENE, encodeScene } from '../../../testing/fixtures';
+import { CUBE_SCENE, cubePart, encodeScene, paintedCubePart } from '../../../testing/fixtures';
 import { decodeScene } from './scene-decoder';
 
 describe('decodeScene', () => {
+  it('reads whether a mesh is painted and with which slot', () => {
+    const painted = {
+      ...CUBE_SCENE,
+      objects: [{ ...CUBE_SCENE.objects[0], parts: [cubePart(10, 2), paintedCubePart(10, 2, 3)] }],
+    };
+
+    const parts = decodeScene(encodeScene(painted)).objects[0].parts;
+
+    expect(
+      parts.map((part) => {
+        return [part.slot, part.painted, part.paintedSlot];
+      }),
+    ).toEqual([
+      [2, false, 0],
+      [2, true, 3],
+    ]);
+  });
+
   it('reads the header and the arrays of every part', () => {
     const scene = decodeScene(encodeScene(CUBE_SCENE));
 

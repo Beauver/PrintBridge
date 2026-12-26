@@ -318,9 +318,21 @@ export function cubePart(size: number, slot = 1, part = 1): ScenePart {
   return {
     part,
     slot,
+    painted: false,
+    paintedSlot: 0,
     positions: new Float32Array(positions),
     indices: new Uint32Array(indices),
   };
+}
+
+/** A cube like {@link cubePart} that is its part's colour painting with `paintedSlot` (#121). */
+export function paintedCubePart(
+  size: number,
+  slot: number,
+  paintedSlot: number,
+  part = 1,
+): ScenePart {
+  return { ...cubePart(size, slot, part), painted: true, paintedSlot };
 }
 
 /** A 3MF placement that only moves: x, y, z. */
@@ -379,6 +391,8 @@ export function encodeScene(scene: EditorScene): ArrayBuffer {
           return {
             part: part.part,
             slot: part.slot,
+            painted: part.painted,
+            paintedSlot: part.paintedSlot,
             vertices: part.positions.length / 3,
             triangles: part.indices.length / 3,
           };

@@ -40,7 +40,7 @@ public final class StlSceneReader {
         Transform placement = Transform.translation(centreX - (bounds.minX() + bounds.maxX()) / 2,
                 centreY - (bounds.minY() + bounds.maxY()) / 2, -bounds.minZ());
         SceneObject object = new SceneObject(0, 1, null, 1, placement.values(),
-                List.of(new ScenePart(1, 1, positions, builder.indices())));
+                List.of(ScenePart.unpainted(1, 1, positions, builder.indices())));
         return new EditorScene(bed, List.of(new PreviewPlate(1, null)), List.of(SceneSlot.UNKNOWN), List.of(object));
     }
 }
