@@ -2,6 +2,8 @@ package com.beauver.printbridge.modelfile.geometry;
 
 import com.beauver.printbridge.modelfile.exception.ModelAnalysisException;
 
+import java.util.Optional;
+
 /**
  * Affine transform as 3MF writes it: 12 numbers {@code m00 m01 m02 m10 m11 m12 m20 m21 m22 m30
  * m31 m32}, applied to row vectors ({@code p' = p × M}), so the last three are the translation.
@@ -14,6 +16,37 @@ public final class Transform {
 
     private Transform(double[] m) {
         this.m = m;
+    }
+
+    /** Leaves every point where it is. */
+    public static Transform identity() {
+        return IDENTITY;
+    }
+
+    /** Moves every point by x, y, z. */
+    public static Transform translation(double x, double y, double z) {
+        return new Transform(new double[]{1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z});
+    }
+
+    /**
+     * The transform of 12 numbers in 3MF order (see the class comment), e.g. from the web slicer's
+     * editor (#109); empty when there aren't 12 or one isn't a finite number.
+     */
+    public static Optional<Transform> of(double[] values) {
+        if (values == null || values.length != 12) {
+            return Optional.empty();
+        }
+        for (double value : values) {
+            if (!Double.isFinite(value)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(new Transform(values.clone()));
+    }
+
+    /** The 12 numbers in 3MF order (see the class comment); a copy. */
+    public double[] values() {
+        return m.clone();
     }
 
     /** Parses the attribute value; a missing attribute means identity. */
@@ -69,6 +102,18 @@ public final class Transform {
             }
         }
         return new Transform(c);
+    }
+
+    /** As a 3MF {@code transform} attribute. */
+    public String toAttribute() {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < m.length; i++) {
+            if (i > 0) {
+                text.append(' ');
+            }
+            text.append(m[i]);
+        }
+        return text.toString();
     }
 
     /** How the transform scales volumes (negative when it mirrors). */

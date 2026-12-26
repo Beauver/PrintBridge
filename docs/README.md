@@ -12,5 +12,6 @@
   - [Model info and settings](features/model-info.md)
   - [Server slicing](features/server-slicing.md)
   - [3D preview](features/model-preview.md)
+  - [Web slicer](features/web-slicer.md)
   - [Spoolman filaments](features/spoolman.md)
   - [Currency, price estimate and filament density](features/pricing.md)

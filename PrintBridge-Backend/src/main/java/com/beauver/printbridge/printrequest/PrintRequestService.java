@@ -29,6 +29,7 @@ import com.beauver.printbridge.settings.SpoolmanSettings;
 import com.beauver.printbridge.settings.UploadConfig;
 import com.beauver.printbridge.settings.UploadLimits;
 import com.beauver.printbridge.slicing.CustomResliceService;
+import com.beauver.printbridge.slicing.GcodeStorage;
 import com.beauver.printbridge.slicing.SlicingService;
 import com.beauver.printbridge.slicing.dto.ResliceOptionsDto;
 import com.beauver.printbridge.storage.FileStorage;
@@ -43,6 +44,7 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -65,6 +67,7 @@ public class PrintRequestService {
 
     static final String NOT_FOUND = "Print request not found";
     static final String FILE_NOT_FOUND = "File not found";
+    private static final String GCODE_CONTENT_TYPE = "text/x-gcode";
     private static final int MAX_FILENAME_LENGTH = 255;
 
     @Inject
@@ -93,6 +96,9 @@ public class PrintRequestService {
 
     @Inject
     SlicingService slicing;
+
+    @Inject
+    GcodeStorage gcodeStorage;
 
     @Inject
     SettingsService settings;
@@ -161,6 +167,12 @@ public class PrintRequestService {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public PrintRequestDto create(long ownerId, NewPrintRequest input) {
+        return create(ownerId, input, this::queueForSlicing);
+    }
+
+    /** {@link #create(long, NewPrintRequest)} with what happens to the file after its analysis. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto create(long ownerId, NewPrintRequest input, AfterAnalysis afterAnalysis) {
         if (input.link() != null) {
             NewLink link = checkLink(input.link());
             PrintRequest request = transactions.call(() -> insertRequestWithLink(ownerId, input, link));
@@ -168,7 +180,7 @@ public class PrintRequestService {
         }
         ModelFileType type = checkUpload(input.file());
         PrintRequest request = transactions.call(() -> insertRequest(ownerId, input, type));
-        analyseAndQueue(newestFile(request));
+        analyse(newestFile(request), afterAnalysis);
         // A fresh upload has no slicing errors yet, so nothing admin-only to show.
         return transactions.call(() -> describe(request, false));
     }
@@ -220,6 +232,13 @@ public class PrintRequestService {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public PrintRequestDto addFile(long requestId, UploadedModel upload, int quantity, Caller caller) {
+        return addFile(requestId, upload, quantity, caller, this::queueForSlicing);
+    }
+
+    /** {@link #addFile(long, UploadedModel, int, Caller)} with what happens to the file after its analysis. */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto addFile(long requestId, UploadedModel upload, int quantity, Caller caller,
+                                   AfterAnalysis afterAnalysis) {
         transactions.run(() -> checkMayAddFile(findVisible(requestId, caller), caller));
         ModelFileType type = checkUpload(upload);
         String storagePath = storage.store(upload.path(), directoryOf(requestId), type.extension());
@@ -230,8 +249,61 @@ public class PrintRequestService {
             storage.deleteFile(storagePath);
             throw e;
         }
-        analyseAndQueue(newestFile(request));
+        analyse(newestFile(request), afterAnalysis);
         return transactions.call(() -> describe(request, caller.admin()));
+    }
+
+    /**
+     * Replaces a model file of a request by a new one (#111, the web slicer's edited project): the
+     * new file gets the old one's quantity and the old one goes, like {@link #removeFile}. Same
+     * rules as adding and removing files (the owner while SUBMITTED, the admin always); the file
+     * limit doesn't count, the number of files stays the same. Not one transaction, like
+     * {@link #addFile}.
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public PrintRequestDto replaceFile(long requestId, long fileId, UploadedModel upload, Caller caller,
+                                       AfterAnalysis afterAnalysis) {
+        transactions.run(() -> {
+            PrintRequest request = findVisible(requestId, caller);
+            checkMayChangeFiles(request, caller);
+            modelFileOf(request, fileId);
+        });
+        ModelFileType type = checkUpload(upload);
+        String storagePath = storage.store(upload.path(), directoryOf(requestId), type.extension());
+        PrintRequest request;
+        try {
+            request = transactions.call(() -> swapFile(requestId, fileId, upload, type, storagePath, caller));
+        } catch (RuntimeException e) {
+            storage.deleteFile(storagePath);
+            throw e;
+        }
+        analyse(newestFile(request), afterAnalysis);
+        return transactions.call(() -> describe(request, caller.admin()));
+    }
+
+    /** Locks the request and checks again; the old file leaves the disk after the commit. */
+    private PrintRequest swapFile(long requestId, long fileId, UploadedModel upload, ModelFileType type,
+                                  String storagePath, Caller caller) {
+        PrintRequest request = requests.findLockedWithDetails(requestId)
+                .filter(r -> isVisible(r, caller))
+                .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
+        checkMayChangeFiles(request, caller);
+        RequestFile old = modelFileOf(request, fileId);
+        request.files.remove(old);
+        attach(request, upload, type, storagePath, old.quantity);
+        String oldPath = old.storagePath;
+        afterTransaction.onCommit(() -> storage.deleteFile(oldPath));
+        gcodeStorage.deleteAfterCommit(old.id, oldPath);
+        return request;
+    }
+
+    /** A file of the request that is a model, not a link. */
+    private static RequestFile modelFileOf(PrintRequest request, long fileId) {
+        RequestFile file = fileOf(request, fileId);
+        if (file.isLink()) {
+            throw new InvalidInputException("A link can't be replaced by a model file");
+        }
+        return file;
     }
 
     /** Locks the request, so two uploads at once can't both pass the file limit. */
@@ -274,19 +346,24 @@ public class PrintRequestService {
     }
 
     /**
-     * What happens to a file once its row is committed: the model is analysed and, when server
-     * slicing is on, queued. Neither may fail the upload: the file is stored, and a file without
-     * model details is picked up again by the startup backfill.
+     * What happens to a file once its row is committed: the model is analysed, then
+     * {@code afterAnalysis} runs (usually: queued while server slicing is on). Neither may fail the
+     * upload: the file is stored, and a file without model details is picked up again by the
+     * startup backfill.
      */
-    private void analyseAndQueue(RequestFile file) {
+    private void analyse(RequestFile file, AfterAnalysis afterAnalysis) {
         long fileId = file.id;
         try {
             modelInfo.analyze(fileId);
-            transactions.run(() -> slicing.enqueueIfEnabled(fileId));
+            afterAnalysis.run(fileId);
         } catch (RuntimeException e) {
             // For example the file was removed again while it was being analysed.
             Log.warnf(e, "Could not analyse or queue file %d after its upload", fileId);
         }
+    }
+
+    private void queueForSlicing(long fileId) {
+        transactions.run(() -> slicing.enqueueIfEnabled(fileId));
     }
 
     /**
@@ -307,6 +384,7 @@ public class PrintRequestService {
         String storagePath = file.storagePath;
         if (storagePath != null) {
             afterTransaction.onCommit(() -> storage.deleteFile(storagePath));
+            gcodeStorage.deleteAfterCommit(file.id, storagePath);
         }
         return describe(request, caller.admin());
     }
@@ -434,7 +512,7 @@ public class PrintRequestService {
             linksText = linksText(links);
         }
         // The name is only used for the download, but keep slashes out of it anyway.
-        return new FileBundle(request.name.replaceAll("[\\\\/\\p{Cntrl}]", "_") + ".zip", files, linksText);
+        return new FileBundle(safeName(request.name) + ".zip", files, linksText);
     }
 
     /** One block per link: its name (or host) with the quantity, then the URL. */
@@ -759,6 +837,64 @@ public class PrintRequestService {
         return new StoredFile(pathOnDisk(file), file.originalFilename, file.fileType.contentType(), file.sizeBytes);
     }
 
+    /** The saved G-code of one plate of a file (#112); 404 when it has none. */
+    @Transactional
+    public StoredFile gcodeFile(long requestId, long fileId, int plate, Caller caller) {
+        RequestFile file = storedFileOf(findVisible(requestId, caller), fileId);
+        Path path = slicing.findGcode(file.id, plate)
+                .orElseThrow(() -> new ResourceNotFoundException("This plate has no saved G-code"));
+        return gcodeOnDisk(path, gcodeName(file, plate));
+    }
+
+    /** Every saved plate G-code of a file, for one ZIP (#112); 404 when it has none. */
+    @Transactional
+    public FileBundle gcodeFiles(long requestId, long fileId, Caller caller) {
+        RequestFile file = storedFileOf(findVisible(requestId, caller), fileId);
+        List<StoredFile> plates = new ArrayList<>();
+        for (int plate : slicing.platesWithGcode(file.id)) {
+            slicing.findGcode(file.id, plate)
+                    .ifPresent(path -> plates.add(gcodeOnDisk(path, gcodeName(file, plate))));
+        }
+        if (plates.isEmpty()) {
+            throw new ResourceNotFoundException("This file has no saved G-code");
+        }
+        return new FileBundle(safeName(baseName(file.originalFilename)) + "-gcode.zip", plates, null);
+    }
+
+    private static RequestFile storedFileOf(PrintRequest request, long fileId) {
+        RequestFile file = fileOf(request, fileId);
+        if (file.isLink()) {
+            throw new ResourceNotFoundException(FILE_NOT_FOUND);
+        }
+        return file;
+    }
+
+    private static StoredFile gcodeOnDisk(Path path, String filename) {
+        try {
+            return new StoredFile(path, filename, GCODE_CONTENT_TYPE, Files.size(path));
+        } catch (IOException e) {
+            throw new ResourceNotFoundException("This plate has no saved G-code");
+        }
+    }
+
+    /** {@code part.3mf}, plate 2 → {@code part-plate-2.gcode}. */
+    static String gcodeName(RequestFile file, int plate) {
+        return safeName(baseName(file.originalFilename)) + "-plate-" + plate + ".gcode";
+    }
+
+    private static String baseName(String filename) {
+        int dot = filename.lastIndexOf('.');
+        if (dot <= 0) {
+            return filename;
+        }
+        return filename.substring(0, dot);
+    }
+
+    /** Download names only: keeps slashes and control characters out. */
+    private static String safeName(String name) {
+        return name.replaceAll("[\\\\/\\p{Cntrl}]", "_");
+    }
+
     private Path pathOnDisk(RequestFile file) {
         Path path = storage.resolve(file.storagePath);
         if (!Files.isRegularFile(path)) {
@@ -865,7 +1001,7 @@ public class PrintRequestService {
      * Keeps only the last path segment of the client's filename and drops control characters.
      * The name is only shown and used for downloads, never as a path on disk.
      */
-    static String sanitizeFilename(String filename) {
+    public static String sanitizeFilename(String filename) {
         String name = filename == null ? "" : filename;
         name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
         name = name.replaceAll("\\p{Cntrl}", "").trim();

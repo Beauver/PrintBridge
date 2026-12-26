@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /** What the slicer service offers, for the settings page. */
 @ApplicationScoped
@@ -43,5 +44,15 @@ public class SlicerService {
     /** @throws SlicerException when the slicer isn't set up, can't be reached or has no such printer */
     public SlicerProfilesDto profiles(String printer, BigDecimal nozzle) {
         return mapper.toDto(client.profiles(printer, nozzle));
+    }
+
+    /**
+     * Infill, wall loops and supports of a process profile (#109), as OrcaSlicer names them; a
+     * setting the profile leaves to OrcaSlicer's default is missing.
+     *
+     * @throws SlicerException when the slicer isn't set up, can't be reached or has no such profile
+     */
+    public Map<String, String> processSettings(String process) {
+        return client.processSettings(process);
     }
 }

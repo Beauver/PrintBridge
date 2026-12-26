@@ -1,0 +1,63 @@
+<div class="card" data-cy="filament-slots">
+  <div class="card-header d-flex align-items-center">
+    <span class="fw-semibold">Filaments</span>
+    <button
+      type="button"
+      class="btn btn-sm btn-outline-secondary ms-auto"
+      [disabled]="!canAdd()"
+      [title]="'At most ' + maxSlots + ' slots'"
+      (click)="add()"
+      data-cy="filament-slots-add"
+    >
+      Add slot
+    </button>
+  </div>
+  <ul class="list-group list-group-flush">
+    @for (row of rows(); track row.number) {
+      <li class="list-group-item d-flex align-items-center gap-2" data-cy="filament-slot">
+        <span class="slot-number text-body-secondary small">{{ row.number }}</span>
+        @if (filamentSelection()) {
+          <app-filament-picker
+            [slot]="row.pickerSlot"
+            [editable]="true"
+            (chosen)="onChosen(row.number, $event)"
+          />
+          <span class="small text-truncate" [title]="row.label" data-cy="filament-slot-label">{{
+            row.label
+          }}</span>
+        } @else {
+          <input
+            type="color"
+            class="form-control form-control-sm form-control-color"
+            [value]="colorOf(row.slot)"
+            [attr.aria-label]="'Colour of slot ' + row.number"
+            (change)="setColor(row.number, $any($event.target).value)"
+            data-cy="filament-slot-color"
+          />
+          <select
+            class="form-select form-select-sm"
+            [attr.aria-label]="'Material of slot ' + row.number"
+            (change)="setType(row.number, $any($event.target).value)"
+            data-cy="filament-slot-type"
+          >
+            <option value="" [selected]="row.slot.type === null">Unknown</option>
+            @for (type of types(); track type) {
+              <option [value]="type" [selected]="row.slot.type === type">{{ type }}</option>
+            }
+          </select>
+        }
+        <button
+          type="button"
+          class="btn btn-sm btn-link text-danger ms-auto p-0"
+          [disabled]="!row.removable"
+          [title]="'Only a slot no part uses can be removed'"
+          [attr.aria-label]="'Remove slot ' + row.number"
+          (click)="remove(row)"
+          data-cy="filament-slot-remove"
+        >
+          &times;
+        </button>
+      </li>
+    }
+  </ul>
+</div>

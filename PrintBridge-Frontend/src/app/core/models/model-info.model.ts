@@ -33,6 +33,8 @@ export interface PlateInfo {
   filaments: FilamentInfo[];
   /** Why OrcaSlicer refused this plate; only for the admin. */
   sliceError: string | null;
+  /** The admin can download this plate's G-code (#112); always false for others. */
+  gcodeSaved: boolean;
 }
 
 /** Server slicing of a file. */

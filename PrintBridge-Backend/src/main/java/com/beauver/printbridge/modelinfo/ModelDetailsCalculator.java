@@ -108,9 +108,10 @@ public class ModelDetailsCalculator {
         if (server != null && server.error() != null && context.admin()) {
             sliceError = server.error();
         }
+        boolean gcodeSaved = server != null && server.gcodeSaved() && context.admin();
         if (plate.size() == null) {
             return new PlateDetails(plate.index(), plate.name(), null, null, null, null, null, null, null,
-                    plate.filaments(), sliceError);
+                    plate.filaments(), sliceError, gcodeSaved);
         }
         Boolean fits = buildPlate.map(plateSize -> plateSize.fits(plate.size())).orElse(null);
         Double grams;
@@ -136,7 +137,7 @@ public class ModelDetailsCalculator {
             estimated = true;
         }
         return new PlateDetails(plate.index(), plate.name(), plate.size().width(), plate.size().depth(),
-                plate.size().height(), grams, estimated, seconds, fits, filaments, sliceError);
+                plate.size().height(), grams, estimated, seconds, fits, filaments, sliceError, gcodeSaved);
     }
 
     private static WeightKind weightKind(List<PlateDetails> filled) {

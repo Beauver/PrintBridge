@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
@@ -20,6 +21,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,6 +36,8 @@ class SlicerClientTest {
     SlicerClient client;
     int status = 200;
     String body = "{}";
+    /** Answered instead of {@link #body} when set (the ZIP with G-code, #112). */
+    byte[] rawBody;
     String lastQuery;
     byte[] lastBody;
 
@@ -56,6 +61,11 @@ class SlicerClientTest {
                 : exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
         lastBody = exchange.getRequestBody().readAllBytes();
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        if (rawBody != null) {
+            bytes = rawBody;
+        } else {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+        }
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
         exchange.close();
@@ -113,6 +123,76 @@ class SlicerClientTest {
                 Map.of(), false, null, null), Duration.ofMinutes(1));
 
         assertEquals("format=stl&printer=P&nozzle=0.4&plates=1&timeout=60", lastQuery);
+    }
+
+    @Test
+    void unpacksTheGcodeOfEachSlicedPlate() throws IOException {
+        Path file = Files.write(dir.resolve("model.3mf"), new byte[]{1});
+        rawBody = zip(Map.of(
+                "result.json", "{\"plates\": [{\"index\": 1, \"grams\": 5.0}, {\"index\": 2, \"error\": \"No\"}]}",
+                "plate_1.gcode", "G1 X1",
+                "../plate_2.gcode", "escaped",
+                "notes.txt", "ignored"));
+
+        GcodeSlice sliced = client.sliceWithGcode(file, plan(), Duration.ofMinutes(1));
+
+        assertTrue(lastQuery.endsWith("&gcode=1"));
+        assertEquals(5.0, sliced.response().plates().getFirst().grams());
+        assertEquals(Map.of(1, sliced.gcode().directory().orElseThrow().resolve("plate_1.gcode")),
+                sliced.gcode().plates());
+        assertEquals("G1 X1", Files.readString(sliced.gcode().plates().get(1)));
+        try (var files = Files.list(sliced.gcode().directory().orElseThrow())) {
+            assertEquals(1, files.count());
+        }
+        sliced.gcode().delete();
+        assertFalse(Files.exists(sliced.gcode().directory().orElseThrow()));
+    }
+
+    /** A slicer service from before #112 answers with JSON: the numbers, without G-code. */
+    @Test
+    void anOutdatedSlicerServiceGivesNoGcode() throws IOException {
+        Path file = Files.write(dir.resolve("model.3mf"), new byte[]{1});
+        body = "{\"plates\": [{\"index\": 1, \"grams\": 5.0}]}";
+
+        GcodeSlice sliced = client.sliceWithGcode(file, plan(), Duration.ofMinutes(1));
+
+        assertEquals(5.0, sliced.response().plates().getFirst().grams());
+        assertTrue(sliced.gcode().isEmpty());
+    }
+
+    @Test
+    void reportsGcodeSliceErrors() throws IOException {
+        Path file = Files.write(dir.resolve("model.3mf"), new byte[]{1});
+        status = 503;
+        body = "{\"error\": \"The slicer is busy\"}";
+        assertEquals("The slicer is busy", assertThrows(SlicerException.class,
+                () -> client.sliceWithGcode(file, plan(), Duration.ofMinutes(1))).getMessage());
+
+        status = 200;
+        rawBody = zip(Map.of("plate_1.gcode", "G1"));
+        assertEquals("The slicer sent an unreadable answer", assertThrows(SlicerException.class,
+                () -> client.sliceWithGcode(file, plan(), Duration.ofMinutes(1))).getMessage());
+
+        assertEquals(0, SlicedGcode.none().plates().size());
+        assertTrue(SlicedGcode.none().isEmpty());
+        SlicedGcode.none().delete();
+    }
+
+    private static SlicePlan plan() {
+        return new SlicePlan("3mf", List.of(1, 2), "P", BigDecimal.ONE, false, null, null, 1, Map.of(), false, null,
+                null);
+    }
+
+    private static byte[] zip(Map<String, String> entries) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream out = new ZipOutputStream(bytes)) {
+            for (Map.Entry<String, String> entry : entries.entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
     }
 
     @Test

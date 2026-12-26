@@ -19,6 +19,8 @@ import java.util.Map;
  * @param arrange         re-arrange objects on the plate (another printer, STL files)
  * @param madeForNozzle   the project's nozzle when it differs from {@code nozzle}
  * @param madeForPrinter  the project's printer when it isn't owned and {@code printer} is the default printer
+ * @param filamentColors  "#RRGGBB" per slot for its copy of {@code filament} ({@code ""} keeps the
+ *                        profile's); empty for the same profile in every slot (#110)
  */
 public record SlicePlan(
         String format,
@@ -32,5 +34,14 @@ public record SlicePlan(
         Map<String, String> overrides,
         boolean arrange,
         BigDecimal madeForNozzle,
-        String madeForPrinter) {
+        String madeForPrinter,
+        List<String> filamentColors) {
+
+    /** A plan with the filament profile's own colour in every slot. */
+    public SlicePlan(String format, List<Integer> plates, String printer, BigDecimal nozzle, boolean projectPrinter,
+                     String process, String filament, int filamentSlots, Map<String, String> overrides,
+                     boolean arrange, BigDecimal madeForNozzle, String madeForPrinter) {
+        this(format, plates, printer, nozzle, projectPrinter, process, filament, filamentSlots, overrides, arrange,
+                madeForNozzle, madeForPrinter, List.of());
+    }
 }

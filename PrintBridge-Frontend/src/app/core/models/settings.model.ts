@@ -5,10 +5,16 @@ export interface BuildPlate {
   z: number;
 }
 
+/** Who may use the web slicer (#108); anything but OFF needs server slicing on. */
+export type WebSlicerAccess = 'OFF' | 'ADMINS' | 'EVERYONE';
+
 /** Server slicing on/off and how long one file may take. */
 export interface SlicingSettings {
   enabled: boolean;
   timeoutMinutes: number;
+  webSlicer: WebSlicerAccess;
+  /** Slices keep their G-code for the admin to download (#112). */
+  saveGcode: boolean;
 }
 
 /** A printer to add or change; nozzles and profiles may stay empty while slicing is off. */

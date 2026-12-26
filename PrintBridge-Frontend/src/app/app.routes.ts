@@ -7,6 +7,7 @@ import {
   setupPageGuard,
 } from './core/auth/guards';
 import { pendingUploadsGuard } from './features/requests/pending-uploads.guard';
+import { webSlicerGuard } from './features/web-slicer/web-slicer.guard';
 
 export const routes: Routes = [
   {
@@ -46,6 +47,12 @@ export const routes: Routes = [
           import('./features/requests/request-detail/request-detail-page').then(
             (m) => m.RequestDetailPage,
           ),
+      },
+      {
+        path: 'slicer',
+        canActivate: [webSlicerGuard],
+        loadChildren: () =>
+          import('./features/web-slicer/web-slicer.routes').then((m) => m.WEB_SLICER_ROUTES),
       },
       {
         path: 'account',

@@ -67,6 +67,8 @@ Deleting a user also deletes their print requests and files.
 | PUT | `/requests/{id}/files/{fileId}/quantity` | `{quantity}` (1–100) | `200` request; `400`; `404`; `409` owner and no longer SUBMITTED, or admin and the request is final |
 | PUT | `/requests/{id}/files/{fileId}/filaments` | `{wholeItem, plateIndex, originalType, originalColor, spoolmanFilamentId}` (#11): `wholeItem` `false` with a colour of a plate as the model info lists it (`originalColor` `#RRGGBB`), or `true` with the other three `null` for the whole item (a file without colours, or a link). Choosing again replaces | `200` request; `400` no such colour on that plate, colours on the file (whole item refused), a plate or colour with `wholeItem`, no plate without it, unknown filament, invalid; `404`; `409` colour selection off, owner and no longer SUBMITTED, or admin and the request is final; `503` Spoolman can't be read |
 | DELETE | `/requests/{id}/files/{fileId}/filaments/{choiceId}` | – (#11) | `200` request; `404`; `409` as above |
+| GET | `/requests/{id}/files/{fileId}/gcode/{plate}` | – (admin, #112) | `200` the plate's saved G-code (`text/x-gcode`, named `<file>-plate-N.gcode`); `403` for users; `404` no saved G-code for that plate |
+| GET | `/requests/{id}/files/{fileId}/gcode.zip` | – (admin, #112) | `200` ZIP of every plate's saved G-code (`<file>-gcode.zip`); `403`; `404` none saved |
 | GET | `/requests/{id}/files.zip` | – | `200` ZIP (`application/zip`, named after the request) with every file under its original name; duplicates get a number. With links, also `links.txt` (name or host, quantity and URL per link); `404` |
 | DELETE | `/requests/{id}` | – | `204`; `404` unknown or not yours; `409` owner deleting a request that is no longer SUBMITTED |
 
@@ -90,10 +92,10 @@ Summary: `{id, name, status, finalPrice, paidAt, ownerUsername, createdAt, items
 Request: `{id, name, description, status, finalPrice, declineReason, cancelReason, paidAt, ownerId, ownerUsername, createdAt, updatedAt, files, totals, nextStatuses, filamentSelection, notEnoughFilamentMessage, noMatchMessage, estimatedPrice, currency}` (`cancelReason`: the requester's reason when they cancelled it, #85, else `null`; `files` and `totals`: see below; `nextStatuses`: where the admin may move it; empty once final; `filamentSelection`: the caller may choose filaments from Spoolman now, #11; `notEnoughFilamentMessage`: the admin's warning for a filament that runs short; `estimatedPrice`: `{amount, partial}` while there is no final price and the request isn't declined or cancelled, else `null`, see [pricing](features/pricing.md); `currency`: ISO 4217 code of both prices, e.g. `EUR`, #75).
 `status` is `SUBMITTED | IN_REVIEW | ACCEPTED | PRINTING | DECLINED | COMPLETED | CANCELLED`; `type` is `STL | THREE_MF`; `finalPrice` is in `currency` or `null` (pending); `paidAt` is when it was marked paid, or `null`.
 
-`modelInfo` is what is known about the file, see [model info](features/model-info.md) and [server slicing](features/server-slicing.md): `{status, source, volumeCm3, totalGrams, weight, printSeconds, fits, fitPrinter, plates: [{index, name, width, depth, height, grams, estimated, printSeconds, fits, filaments: [{type, color, grams}], sliceError}], slicing: {enabled, status, printer, nozzle, madeForPrinter, madeForNozzle, custom, process, filament, error}}`. `fitPrinter` is the printer the fit check is for. `custom`: sliced with the admin's choice (#21), with the chosen `process` and `filament` (`null` = the project's own).
+`modelInfo` is what is known about the file, see [model info](features/model-info.md) and [server slicing](features/server-slicing.md): `{status, source, volumeCm3, totalGrams, weight, printSeconds, fits, fitPrinter, plates: [{index, name, width, depth, height, grams, estimated, printSeconds, fits, filaments: [{type, color, grams}], sliceError, gcodeSaved}], slicing: {enabled, status, printer, nozzle, madeForPrinter, madeForNozzle, custom, process, filament, error}}`. `fitPrinter` is the printer the fit check is for. `custom`: sliced with the admin's choice (#21), with the chosen `process` and `filament` (`null` = the project's own).
 - `status` is `PENDING` (not analysed yet), `ANALYZED` or `FAILED`; unless ANALYZED, only `status` and `slicing` are set and `plates` is empty. `source` is `MESH | BAMBU`.
 - `weight` is `EXACT`, `PARTLY_ESTIMATED` or `ESTIMATED`; a plate's `estimated` says whether its `grams` come from its volume.
-- `slicing.status` is `null` (never queued), `QUEUED`, `RUNNING`, `DONE` or `FAILED`. `slicing.error` and the plates' `sliceError` are only filled in for the admin.
+- `slicing.status` is `null` (never queued), `QUEUED`, `RUNNING`, `DONE` or `FAILED`. `slicing.error` and the plates' `sliceError` are only filled in for the admin; `gcodeSaved` (#112) is only `true` for the admin.
 
 ## Previews (logged in)
 
@@ -113,17 +115,40 @@ Upload errors (`400 {message}`): `Only .stl, .3mf files are allowed`, `The file 
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| GET | `/settings` | – | `200 {slicing: {enabled, timeoutMinutes}, defaultPrinterId, printers: [{id, model, buildPlate: {x, y, z}, ownedNozzles, defaultNozzle, process, filament}], uploads: {maxFiles, maxFileSizeMb, ceilingMb}, spoolman: {enabled, colorSelection, prices, autoMatch, matchTolerance, notEnoughMessage, noMatchMessage}, pricing: {currency, markup, pricePer100Grams}}` (`notEnoughMessage` and `noMatchMessage` with the default filled in) |
+| GET | `/settings` | – | `200 {slicing: {enabled, timeoutMinutes, webSlicer}, defaultPrinterId, printers: [{id, model, buildPlate: {x, y, z}, ownedNozzles, defaultNozzle, process, filament}], uploads: {maxFiles, maxFileSizeMb, ceilingMb}, spoolman: {enabled, colorSelection, prices, autoMatch, matchTolerance, notEnoughMessage, noMatchMessage}, pricing: {currency, markup, pricePer100Grams}}` (`notEnoughMessage` and `noMatchMessage` with the default filled in) |
 | PUT | `/settings/pricing` | `{currency (ISO 4217, any case; stored upper case, #75), markup (0.01–100), pricePer100Grams (0–1000)}`, at most 2 decimals each (#72) | `200` settings; `400` invalid or unknown currency |
 | PUT | `/settings/spoolman` | `{enabled, colorSelection, prices, autoMatch, matchTolerance (1–100), notEnoughMessage, noMatchMessage}` (#11, `prices` #72, matching #76); switching on needs `SPOOLMAN_URL`, colour selection and prices need `enabled`, `autoMatch` needs `colorSelection`; texts optional, max 300; `notEnoughMessage` optional, max 300, empty or the default = the default text | `200` settings; `400` invalid |
 | PUT | `/settings/uploads` | `{maxFiles (1–50), maxFileSizeMb (1 up to the ceiling UPLOAD_MAX_SIZE_MB)}` | `200` settings; `400` invalid |
-| PUT | `/settings/slicing` | `{enabled, timeoutMinutes (1–60)}`; switching on needs at least one printer, with nozzles and profiles for every printer | `200` settings; `400` invalid |
+| PUT | `/settings/slicing` | `{enabled, timeoutMinutes (1–60), webSlicer (`OFF`, `ADMINS`, `EVERYONE`; #108), saveGcode (#112)}`; switching on needs at least one printer, with nozzles and profiles for every printer; `webSlicer` other than `OFF` needs `enabled` | `200` settings; `400` invalid |
 | POST | `/settings/printers` | `{model, buildPlate: {x, y, z} (whole mm 1–2000), ownedNozzles, defaultNozzle, process, filament}`; the default nozzle must be owned; while slicing is on, nozzles and profiles are required. The first printer becomes the default | `201` settings; `400` invalid; `409` model already added |
 | PUT | `/settings/printers/{id}` | same as POST | `200` settings; `400`; `404`; `409` |
 | DELETE | `/settings/printers/{id}` | – | `200` settings (the oldest remaining printer becomes the default); `404`; `409` last printer while slicing is on |
 | PUT | `/settings/printers/{id}/default` | – | `200` settings; `404` |
 
 Switching slicing off drops queued jobs.
+
+## Web slicer (logged in)
+
+Issue #108, see [web slicer](features/web-slicer.md). Except `status` and closing a draft, every endpoint answers `403 {message: "The web slicer is not available"}` while server slicing is off or the setting doesn't include the caller's role.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| GET | `/web-slicer/status` | – | `200 {available}` for the caller |
+| GET | `/web-slicer/drafts` | – | `200 [{id, filename, sizeBytes, createdAt, expiresAt}]`, the caller's own, newest first |
+| POST | `/web-slicer/drafts` | `multipart/form-data`: `file` | `201` draft; `400` the same upload errors as a request upload; `409` already 3 drafts open. Rate limited per user (20 a minute) |
+| DELETE | `/web-slicer/drafts/{id}` | – | `204`; `404` unknown or not yours. Also works while the web slicer is off |
+| GET | `/web-slicer/drafts/{id}/scene` | – | `200` editor scene (`application/vnd.printbridge.scene`, gzipped, see below) on the default printer's bed; `404`; `422` "This model is too detailed for the slicer" / "This file can't be opened in the slicer" |
+| GET | `/web-slicer/requests/{id}/files/{fileId}/scene` | – | `200` editor scene of a request file, for whoever may download it, on the bed its preview uses; `404`; `422` as above |
+| GET | `/web-slicer/drafts/{id}/slice-options`, `/web-slicer/requests/{id}/files/{fileId}/slice-options` | – | `200 {printers: [{id, model, ownedNozzles, defaultNozzle, process, filament, bed: {x, y, z}}], project, projectPrinter, projectNozzle, start: {printerId, nozzle, projectSettings, process, projectFilaments, filament}, projectOverrides: {infill, wallLoops, supports} \| null, projectSlots, filamentSelection}` (#109, #110: `projectSlots` the project's filament count, 0 otherwise; `filamentSelection` whether slots are picked from Spoolman); `404` |
+| GET | `/web-slicer/profiles?printerId=&nozzle=` | – | `200 {machine, processes, filaments}` for an owned printer and nozzle; `400` not owned; `503` slicer unreachable |
+| GET | `/web-slicer/process-overrides?process=` | – | `200 {infill, wallLoops, supports}` of a process profile, `null` where it leaves the value to OrcaSlicer's default; `400` no profile given; `503` the slicer can't be reached or doesn't know the profile |
+| POST | `/web-slicer/drafts/{id}/slices`, `/web-slicer/requests/{id}/files/{fileId}/slices` | `{printerId, nozzle, projectSettings, process, projectFilaments, filament, overrides: {infill, wallLoops, supports}, plates: [{index, name}], objects: [{buildItem, plate, placement, parts: [{part, slot}]}], slots: [{type, color, spoolmanFilamentId}]}` (1–16 slots, slot 1 first) | `202` slice (below), queued; replaces the caller's waiting slice. `400` invalid choice or layout; `404`; `422` as for the scene; `429` over 20 a minute per user; `503` slicer unreachable |
+| POST | `/web-slicer/drafts/{id}/send` | `{name, description, quantity, layout: {plates, objects, slots}, sliceId}` (#111; `layout` as in a slice request, `sliceId` optional) | `201` the new request (as `GET /requests/{id}`); the draft is closed. `400` invalid fields, layout or upload; `404`; `422` as for the scene; `429` over 20 a minute |
+| POST | `/web-slicer/requests/{id}/files/{fileId}/send` | `{mode: ADD_FILE \| REPLACE_FILE, layout, sliceId}` (#111) | `200` the request. `409` the caller may no longer change its files; `400`; `404`; `422`; `429` as above |
+| GET | `/web-slicer/slices/{sliceId}/plates/{plate}/gcode` | – (#113; `plate` is the editor's plate) | `200` the plate's G-code (`text/x-gcode`, gzipped); `403` no web slicer access; `404` unknown slice, someone else's, older than an hour, or a plate without G-code |
+| GET | `/web-slicer/slices/{sliceId}` | – | `200 {id, status, error, printer, nozzle, plates: [{index, name, grams, printSeconds, filaments: [{slot, type, color, grams}], error}], grams, printSeconds, price: {amount, partial} \| null, currency}`; `404` unknown, someone else's or older than an hour |
+
+The scene has the preview mesh's layout (`MeshEncoder`) with magic `PBS1` and a header `{bed, plates: [{index, name}], slots: [{type, color}], objects: [{buildItem, objectId, name, plate, placement, parts: [{part, slot, vertices, triangles}]}]}`: one object per build item (copies share `objectId`), its meshes in the object's own coordinates (`part` the part a mesh belongs to, `slot` its filament slot, 1-based), `placement` the 3MF transform (12 numbers, row vectors) that puts it on the bed. The arrays follow per part of every object, in order.
 
 ## Spoolman
 

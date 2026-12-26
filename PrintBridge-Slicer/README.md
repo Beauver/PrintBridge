@@ -9,7 +9,8 @@ Optional service that slices uploads for PrintBridge's server slicing ([docs](..
 | GET | `/health` | `{status, orcaVersion}` |
 | GET | `/printers` | printer models with their nozzles: `[{model, vendor, nozzles: [{diameter, machine, bed: {x, y, z}}]}]` |
 | GET | `/profiles?printer=&nozzle=` | `{machine, processes, filaments}` compatible with that printer + nozzle |
-| POST | `/slice?…` | body: the model file. Query: `format` (`stl`/`3mf`), `printer`, `nozzle`, `plates` (`1,2,3`), `timeout` (seconds), optional `projectPrinter=1`, `process`, `filament`, `filamentSlots`, `overrides` (JSON: `sparse_infill_density`, `wall_loops`, `enable_support`), `arrange=1`. Returns `{printer, nozzle, machine, plates: [{index, grams, seconds, filaments: [{type, color, grams}]} or {index, error}]}` |
+| GET | `/process-settings?name=` | `{sparse_infill_density, wall_loops, enable_support}` of a process profile, `null` where the profile leaves it to OrcaSlicer's default (web slicer, #109) |
+| POST | `/slice?…` | body: the model file. Query: `format` (`stl`/`3mf`), `printer`, `nozzle`, `plates` (`1,2,3`), `timeout` (seconds), optional `projectPrinter=1`, `process`, `filament`, `filamentSlots`, `filamentColors` (`#RRGGBB` per slot, comma-separated, empty for the profile's own; one copy of the filament profile per slot in that colour, #110), `overrides` (JSON: `sparse_infill_density`, `wall_loops`, `enable_support`), `arrange=1`, `gcode=1`. Returns `{printer, nozzle, machine, plates: [{index, grams, seconds, filaments: [{slot, type, color, grams}]} or {index, error}]}`; with `gcode=1` a ZIP of that JSON as `result.json` plus `plate_N.gcode` per sliced plate (#112) |
 
 Errors: `400` invalid request or unknown profile, `413` file too large (`MAX_UPLOAD_MB`, default 200), `503` busy (one job at a time), `504` timed out.
 

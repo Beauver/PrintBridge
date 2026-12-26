@@ -20,6 +20,11 @@ public class ExceptionMappers {
     }
 
     @ServerExceptionMapper
+    public Response forbidden(ForbiddenException e) {
+        return error(Response.Status.FORBIDDEN, e.getMessage());
+    }
+
+    @ServerExceptionMapper
     public Response notFound(ResourceNotFoundException e) {
         return error(Response.Status.NOT_FOUND, e.getMessage());
     }

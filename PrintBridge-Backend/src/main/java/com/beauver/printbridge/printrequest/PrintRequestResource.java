@@ -173,7 +173,29 @@ public class PrintRequestResource {
     @Path("/{id}/files.zip")
     @Produces({"application/zip", MediaType.APPLICATION_JSON})
     public Response downloadAll(@PathParam("id") long id) {
-        FileBundle bundle = service.files(id, currentUser.caller());
+        return zipOf(service.files(id, currentUser.caller()));
+    }
+
+    /** The saved G-code of one plate of a file (admin; #112). */
+    @GET
+    @Path("/{id}/files/{fileId}/gcode/{plate}")
+    @Produces({"text/x-gcode", MediaType.APPLICATION_JSON})
+    @RolesAllowed(Role.ADMIN_ROLE)
+    public Response downloadGcode(@PathParam("id") long id, @PathParam("fileId") long fileId,
+                                  @PathParam("plate") int plate) {
+        return fileOf(service.gcodeFile(id, fileId, plate, currentUser.caller()));
+    }
+
+    /** Every saved plate G-code of a file in one ZIP (admin; #112). */
+    @GET
+    @Path("/{id}/files/{fileId}/gcode.zip")
+    @Produces({"application/zip", MediaType.APPLICATION_JSON})
+    @RolesAllowed(Role.ADMIN_ROLE)
+    public Response downloadAllGcode(@PathParam("id") long id, @PathParam("fileId") long fileId) {
+        return zipOf(service.gcodeFiles(id, fileId, currentUser.caller()));
+    }
+
+    private static Response zipOf(FileBundle bundle) {
         // Streamed, so a large request isn't held in memory. Every file was checked to be on disk.
         StreamingOutput zip = output -> {
             try (ZipOutputStream out = new ZipOutputStream(output)) {
@@ -198,7 +220,10 @@ public class PrintRequestResource {
     @Path("/{id}/files/{fileId}")
     @Produces({MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_JSON})
     public Response download(@PathParam("id") long id, @PathParam("fileId") long fileId) {
-        StoredFile file = service.file(id, fileId, currentUser.caller());
+        return fileOf(service.file(id, fileId, currentUser.caller()));
+    }
+
+    private static Response fileOf(StoredFile file) {
         return Response.ok(file.path().toFile(), file.contentType())
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(file.filename()))
                 .header(HttpHeaders.CONTENT_LENGTH, file.size())

@@ -1,0 +1,72 @@
+<div class="page">
+  <h1 class="h4 mb-3">Slicer</h1>
+  <p class="text-body-secondary">
+    Open a model to place, rotate and scale its objects and to arrange its plates. The file is kept
+    for 24 hours as a draft, so you can come back to it; you can have {{ maxDrafts }} drafts open.
+  </p>
+
+  @if (error()) {
+    <div class="alert alert-danger py-2" role="alert" data-cy="slicer-error">{{ error() }}</div>
+  }
+
+  <div class="card card-body mb-4">
+    <label class="form-label" for="slicer-file">Open a model</label>
+    <input
+      #fileInput
+      id="slicer-file"
+      type="file"
+      class="form-control"
+      [accept]="accept()"
+      [disabled]="uploading() || isFull()"
+      (change)="chooseFile(fileInput)"
+      data-cy="slicer-file"
+    />
+    @if (uploading()) {
+      <div class="form-text" data-cy="slicer-uploading">
+        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Uploading…
+      </div>
+    } @else if (isFull()) {
+      <div class="form-text" data-cy="slicer-full">Close a draft to open another model.</div>
+    }
+  </div>
+
+  <h2 class="h5">Your drafts</h2>
+  @if (loading()) {
+    <p class="text-body-secondary" data-cy="slicer-drafts-loading">Loading…</p>
+  } @else if (drafts().length === 0) {
+    <p class="text-body-secondary" data-cy="slicer-no-drafts">No drafts open.</p>
+  } @else {
+    <ul class="list-group" data-cy="slicer-drafts">
+      @for (draft of drafts(); track draft.id) {
+        <li
+          class="list-group-item d-flex flex-wrap align-items-center gap-2"
+          [attr.data-cy]="'slicer-draft-' + draft.id"
+        >
+          <div class="me-auto">
+            <div class="fw-semibold text-break">{{ draft.filename }}</div>
+            <div class="small text-body-secondary">
+              {{ size(draft) }} · opened {{ draft.createdAt | date: 'short' }} · deleted
+              {{ draft.expiresAt | date: 'short' }}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            (click)="open(draft)"
+            data-cy="slicer-draft-open"
+          >
+            Open
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            (click)="close(draft)"
+            data-cy="slicer-draft-close"
+          >
+            Close
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</div>

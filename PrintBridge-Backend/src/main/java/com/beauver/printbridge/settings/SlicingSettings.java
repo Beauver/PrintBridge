@@ -10,12 +10,21 @@ import java.util.Optional;
  *
  * @param printers       the owned printers, in the order they were added
  * @param defaultPrinter for STL files and projects made for a printer that isn't owned; {@code null} without printers
+ * @param webSlicer      who may use the web slicer (#108) as saved; see {@link #webSlicerAvailable}
+ * @param saveGcode      whether slices keep their G-code for the admin to download (#112)
  */
 public record SlicingSettings(
         boolean enabled,
         Duration timeout,
         List<PrinterSettings> printers,
-        PrinterSettings defaultPrinter) {
+        PrinterSettings defaultPrinter,
+        WebSlicerAccess webSlicer,
+        boolean saveGcode) {
+
+    /** Whether someone with this role may use the web slicer now: it needs server slicing on. */
+    public boolean webSlicerAvailable(boolean admin) {
+        return enabled && webSlicer.allows(admin);
+    }
 
     /**
      * The printer the fit check and the preview bed use: the one a file was sliced for while it

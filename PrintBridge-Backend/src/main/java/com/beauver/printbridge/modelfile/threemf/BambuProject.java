@@ -52,6 +52,8 @@ final class BambuProject {
     /** Part types per object and part id; parts that aren't listed count as normal. */
     private final Map<Integer, Map<Integer, String>> partTypes = new HashMap<>();
     private final Map<Integer, SlicedPlate> sliced = new HashMap<>();
+    /** The name the slicer shows per object. */
+    private final Map<Integer, String> objectNames = new HashMap<>();
     private List<Filament> filaments = List.of();
     private Optional<ProjectSettings> settings = Optional.empty();
 
@@ -95,6 +97,11 @@ final class BambuProject {
         return Optional.ofNullable(sliced.get(plateIndex));
     }
 
+    /** The object's name as the slicer shows it; {@code null} when it has none. */
+    String nameOf(int objectId) {
+        return objectNames.get(objectId);
+    }
+
     /** Only normal parts are printed as the model; modifiers, negative parts and support blockers aren't. */
     boolean isPrintedPart(int objectId, int partId) {
         String type = partTypes.getOrDefault(objectId, Map.of()).get(partId);
@@ -125,15 +132,26 @@ final class BambuProject {
         return List.copyOf(used);
     }
 
+    /** The filament slot (1-based) a part is printed with: the part's own, else the object's, else 1. */
+    int slotOf(int objectId, int partId) {
+        Integer slot = partExtruders.getOrDefault(objectId, Map.of()).get(partId);
+        if (slot == null) {
+            slot = objectExtruders.getOrDefault(objectId, 1);
+        }
+        return slot;
+    }
+
+    /** The project's filaments in slot order; empty when it has no settings. */
+    List<Filament> filaments() {
+        return filaments;
+    }
+
     /**
      * The "#RRGGBB" colour of the filament a part is printed with: the part's own slot, else the
      * object's, else slot 1. {@code null} when the project doesn't say.
      */
     String colorOf(int objectId, int partId) {
-        Integer slot = partExtruders.getOrDefault(objectId, Map.of()).get(partId);
-        if (slot == null) {
-            slot = objectExtruders.getOrDefault(objectId, 1);
-        }
+        int slot = slotOf(objectId, partId);
         if (slot < 1 || slot > filaments.size()) {
             return null;
         }
@@ -216,6 +234,8 @@ final class BambuProject {
                         } else if (key.equals("plater_name")) {
                             plateName = value;
                         }
+                    } else if (objectId != null && partId == null && key.equals("name")) {
+                        objectNames.put(objectId, SlicerText.clean(value));
                     } else if (objectId != null && key.equals("extruder")
                             && (partId == null || isPrintedPart(objectId, partId))) {
                         int extruder = SlicerText.extruder(value);
